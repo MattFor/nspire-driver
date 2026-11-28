@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run by `release` with the new version, which only edits [package] tables: this workspace keeps its version in
+# [workspace.package] and in the version requirements next to the internal path dependencies.
+set -eu
+cd "$(dirname "$0")/.."
+sed -i "/^\[workspace\.package\]/,/^\[/ s/^version = \".*\"/version = \"$1\"/" Cargo.toml
+sed -i "s/\(path = \"\.\.\/nspire[a-z-]*\", version = \"\)[^\"]*/\1$1/" crates/*/Cargo.toml
+cargo update --workspace --offline --quiet

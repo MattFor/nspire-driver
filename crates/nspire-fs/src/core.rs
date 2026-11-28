@@ -1,0 +1,1375 @@
+//! The filesystem behind the FUSE callbacks: inode table, listing cache, open files, and the mapping of file
+//! operations onto the calculator's whole-file service. Kernel-independent, so it is tested against a fake
+//! calculator.
+//!
+//! Locking: the device mutex (the shared [`Calculator`]) is taken before the state mutex, never the other way
+//! round. Every operation that may talk to the calculator or changes the tree holds the device for its whole
+//! duration, so those operations are serialised as on the wire; the state mutex is only held for short
+//! bookkeeping, so cached lookups, attribute requests and reads/writes of buffered files never wait for a
+//! transfer.
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::fs::{DirBuilder, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
+
+use fuser::{Errno, FileAttr, FileType, INodeNo};
+use log::{debug, error, info, warn};
+use nspire_link::{Calculator, DirEntry, EntryKind, Error, TransportError};
+
+use crate::SharedCalculator;
+use crate::names::{self, Class};
+
+/// Inode of the mount's root, the calculator's `/`.
+pub(crate) const ROOT: u64 = 1;
+/// Largest file accepted: more than any calculator stores, little enough to hold in memory.
+pub(crate) const MAX_FILE: u64 = 128 << 20;
+/// Most memory all temporary files of a mount may take together (`ENOSPC` beyond).
+pub(crate) const SCRATCH_LIMIT: u64 = 256 << 20;
+/// Block size reported by `stat` and `statfs`.
+pub(crate) const BLOCK: u32 = 4096;
+/// Deepest folder nesting walked when building a path; only a corrupted tree reaches it.
+const MAX_DEPTH: usize = 256;
+
+type Dev<'a> = MutexGuard<'a, Box<dyn Calculator>>;
+
+/// Where a file's contents live.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Backing {
+	/// On the calculator: listed by it, or uploaded by us.
+	Device,
+	/// A new document not uploaded yet. Exists while open; uploaded on flush.
+	Pending,
+	/// A tool's temporary file (see [`names`]): in memory, saved to the recovery folder if the mount ends
+	/// while it exists.
+	Local,
+}
+
+struct Node {
+	parent: u64,
+	name: String,
+	kind: EntryKind,
+	backing: Backing,
+	/// Size on the calculator; an in-memory copy, when there is one, wins.
+	size: u64,
+	/// Modification time from the calculator, when plausible.
+	mtime: Option<SystemTime>,
+	/// When this mount first saw or last changed the entry: shown when `mtime` is unknown.
+	seen: SystemTime,
+	/// In its parent's listing. Unlinked nodes live on while open.
+	linked: bool,
+	children: Vec<u64>,
+	/// When the children were last listed from the calculator.
+	listed: Option<Instant>,
+	/// Open handles.
+	open: u32,
+	/// Open handles that may write.
+	writers: u32,
+	/// Contents in memory: while open (fetched on first access), or always for scratch files.
+	data: Option<Vec<u8>>,
+	/// `data` differs from the calculator's copy.
+	dirty: bool,
+	/// Bumped by every change of `data`, so that an upload knows whether it saved the latest state.
+	version: u64,
+	/// The last upload failed and nothing changed since: release does not try again.
+	failed: bool,
+	/// A temporary file saved to the recovery folder: the version saved and where.
+	rescued: Option<(u64, PathBuf)>,
+}
+
+impl Node {
+	fn new(parent: u64, name: String, kind: EntryKind, backing: Backing) -> Node {
+		Node {
+			parent,
+			name,
+			kind,
+			backing,
+			size: 0,
+			mtime: None,
+			seen: SystemTime::now(),
+			linked: true,
+			children: Vec::new(),
+			listed: None,
+			open: 0,
+			writers: 0,
+			data: None,
+			dirty: false,
+			version: 0,
+			failed: false,
+			rescued: None,
+		}
+	}
+
+	fn size(&self) -> u64 {
+		self.data.as_ref().map_or(self.size, |d| d.len() as u64)
+	}
+
+	/// Record a change of `data`.
+	fn changed(&mut self) {
+		self.version += 1;
+		self.failed = false;
+		self.seen = SystemTime::now();
+		self.dirty = self.backing != Backing::Local;
+	}
+
+	/// Whether the calculator accepts this file's contents back (it lists files it refuses to store, e.g.
+	/// `themes.csv`).
+	fn writable(&self) -> bool {
+		self.backing != Backing::Device || names::storable(&self.name)
+	}
+}
+
+struct Handle {
+	ino: u64,
+	write: bool,
+}
+
+/// Free and total space, in [`BLOCK`]s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Statfs {
+	pub(crate) blocks: u64,
+	pub(crate) free: u64,
+}
+
+/// One entry of a directory snapshot taken at `opendir`.
+pub(crate) struct DirItem {
+	ino: u64,
+	kind: FileType,
+	name: String,
+}
+
+#[derive(Default)]
+struct State {
+	nodes: HashMap<u64, Node>,
+	handles: HashMap<u64, Handle>,
+	dirs: HashMap<u64, Vec<DirItem>>,
+	next_ino: u64,
+	next_fh: u64,
+	statfs: Option<(Instant, Statfs)>,
+}
+
+impl State {
+	fn node(&self, ino: u64) -> Result<&Node, Errno> {
+		self.nodes.get(&ino).ok_or(Errno::ENOENT)
+	}
+
+	fn node_mut(&mut self, ino: u64) -> Result<&mut Node, Errno> {
+		self.nodes.get_mut(&ino).ok_or(Errno::ENOENT)
+	}
+
+	fn handle(&self, fh: u64) -> Result<&Handle, Errno> {
+		self.handles.get(&fh).ok_or(Errno::EBADF)
+	}
+
+	fn fresh(&self, dir: u64, ttl: Duration) -> bool {
+		self.nodes
+			.get(&dir)
+			.and_then(|n| n.listed)
+			.is_some_and(|t| t.elapsed() < ttl)
+	}
+
+	fn stale(&mut self, dir: u64) {
+		if let Some(n) = self.nodes.get_mut(&dir) {
+			n.listed = None;
+		}
+	}
+
+	fn parent(&self, ino: u64) -> u64 {
+		self.nodes.get(&ino).map_or(ROOT, |n| n.parent)
+	}
+
+	/// Calculator path of a linked node.
+	fn path(&self, ino: u64) -> Result<String, Errno> {
+		let mut parts = Vec::new();
+		let mut cur = ino;
+		while cur != ROOT {
+			let n = self.nodes.get(&cur).filter(|n| n.linked).ok_or(Errno::ENOENT)?;
+			if parts.len() == MAX_DEPTH {
+				return Err(Errno::EIO);
+			}
+			parts.push(n.name.as_str());
+			cur = n.parent;
+		}
+		parts.reverse();
+		Ok(format!("/{}", parts.join("/")))
+	}
+
+	/// Whether `ino` is `ancestor` or lies below it.
+	fn is_within(&self, ino: u64, ancestor: u64) -> bool {
+		let mut cur = ino;
+		for _ in 0..MAX_DEPTH {
+			if cur == ancestor {
+				return true;
+			}
+			if cur == ROOT {
+				return false;
+			}
+			cur = self.parent(cur);
+		}
+		false
+	}
+
+	fn child(&self, dir: u64, name: &str) -> Option<u64> {
+		let n = self.nodes.get(&dir)?;
+		n.children
+			.iter()
+			.copied()
+			.find(|c| self.nodes.get(c).is_some_and(|n| n.name == name))
+	}
+
+	/// Whether an entry of `dir` other than `except` is `name` in another letter case. The calculator matches
+	/// names without regard to case: PutFile would replace that entry, NewFolder and Rename refuse.
+	fn twin(&self, dir: u64, name: &str, except: u64) -> bool {
+		let folded = name.to_lowercase();
+		self.nodes.get(&dir).is_some_and(|d| {
+			d.children.iter().any(|&c| {
+				c != except
+					&& self.nodes.get(&c).is_some_and(|n| {
+						n.backing != Backing::Local && n.name != name && n.name.to_lowercase() == folded
+					})
+			})
+		})
+	}
+
+	fn insert(&mut self, node: Node) -> u64 {
+		let ino = self.next_ino;
+		self.next_ino += 1;
+		self.nodes.insert(ino, node);
+		ino
+	}
+
+	/// Add a node to its parent's listing.
+	fn add(&mut self, node: Node) -> u64 {
+		let parent = node.parent;
+		let ino = self.insert(node);
+		if let Some(p) = self.nodes.get_mut(&parent) {
+			p.children.push(ino);
+		}
+		ino
+	}
+
+	fn open(&mut self, ino: u64, write: bool) -> Result<u64, Errno> {
+		let n = self.node_mut(ino)?;
+		n.open += 1;
+		n.writers += u32::from(write);
+		let fh = self.next_fh;
+		self.next_fh += 1;
+		self.handles.insert(fh, Handle { ino, write });
+		Ok(fh)
+	}
+
+	/// Remove a node from its parent's listing; it is forgotten once no handle holds it.
+	fn unlink(&mut self, ino: u64) {
+		let parent = self.parent(ino);
+		if let Some(p) = self.nodes.get_mut(&parent) {
+			p.children.retain(|&c| c != ino);
+		}
+		self.detach(ino);
+	}
+
+	/// Mark a node (and everything below it) unlinked, dropping what no handle holds.
+	fn detach(&mut self, ino: u64) {
+		let Some(n) = self.nodes.get_mut(&ino) else {
+			return;
+		};
+		n.linked = false;
+		let children = std::mem::take(&mut n.children);
+		if n.open == 0 {
+			self.nodes.remove(&ino);
+		}
+		for c in children {
+			self.detach(c);
+		}
+	}
+
+	fn move_node(&mut self, ino: u64, parent: u64, name: &str) {
+		let old = self.parent(ino);
+		if let Some(p) = self.nodes.get_mut(&old) {
+			p.children.retain(|&c| c != ino);
+		}
+		if let Some(n) = self.nodes.get_mut(&ino) {
+			n.parent = parent;
+			n.name = name.to_owned();
+		}
+		if let Some(p) = self.nodes.get_mut(&parent) {
+			p.children.push(ino);
+		}
+	}
+
+	/// Replace the children of `dir` by a fresh listing, keeping inode numbers of entries already known.
+	fn merge(&mut self, dir: u64, entries: Vec<DirEntry>) {
+		let Some(d) = self.nodes.get_mut(&dir) else {
+			return;
+		};
+		let old = std::mem::take(&mut d.children);
+		let mut children = Vec::with_capacity(entries.len());
+		let mut kept = HashSet::new();
+		for e in entries {
+			let known = old.iter().copied().find(|c| {
+				self.nodes
+					.get(c)
+					.is_some_and(|n| n.name == e.name && (n.kind == e.kind || n.backing == Backing::Local))
+			});
+			let ino = match known {
+				// A scratch file shadows a calculator entry that appeared under its name meanwhile.
+				Some(ino) if self.nodes.get(&ino).is_some_and(|n| n.backing == Backing::Local) => ino,
+				Some(ino) => {
+					if let Some(n) = self.nodes.get_mut(&ino) {
+						n.backing = Backing::Device;
+						n.size = e.size;
+						n.mtime = e.modified;
+					}
+					ino
+				}
+				None => {
+					let mut n = Node::new(dir, e.name, e.kind, Backing::Device);
+					n.size = e.size;
+					n.mtime = e.modified;
+					self.insert(n)
+				}
+			};
+			if kept.insert(ino) {
+				children.push(ino);
+			}
+		}
+		for c in old {
+			if kept.contains(&c) {
+				continue;
+			}
+			let Some(n) = self.nodes.get_mut(&c) else {
+				continue;
+			};
+			match n.backing {
+				Backing::Local | Backing::Pending => children.push(c),
+				// Deleted on the calculator while we write it: the upload recreates it.
+				Backing::Device if n.dirty => {
+					n.backing = Backing::Pending;
+					children.push(c);
+				}
+				Backing::Device => self.detach(c),
+			}
+		}
+		if let Some(d) = self.nodes.get_mut(&dir) {
+			d.children = children;
+			d.listed = Some(Instant::now());
+		}
+	}
+
+	/// `ENOSPC` when growing the temporary file `ino` to `len` bytes would take temporary files past `limit`.
+	fn scratch_room(&self, ino: u64, len: usize, limit: u64) -> Result<(), Errno> {
+		let Some(n) = self.nodes.get(&ino).filter(|n| n.backing == Backing::Local) else {
+			return Ok(());
+		};
+		let old = n.data.as_ref().map_or(0, Vec::len);
+		if len <= old {
+			return Ok(());
+		}
+		let total: u64 = self
+			.nodes
+			.values()
+			.filter(|n| n.backing == Backing::Local)
+			.map(|n| n.data.as_ref().map_or(0, |d| d.len() as u64))
+			.sum();
+		if total - old as u64 + len as u64 > limit {
+			warn!("temporary files would take more than {limit} bytes of memory");
+			return Err(Errno::ENOSPC);
+		}
+		Ok(())
+	}
+
+	fn needs_upload(&self, ino: u64) -> bool {
+		self.nodes
+			.get(&ino)
+			.is_some_and(|n| n.dirty && n.linked && n.backing != Backing::Local)
+	}
+
+	/// A handle closed: free the contents of a closed calculator file, drop a document that never reached the
+	/// calculator, forget an unlinked node.
+	fn close(&mut self, ino: u64, write: bool) {
+		let path = self.path(ino).unwrap_or_default();
+		let Some(n) = self.nodes.get_mut(&ino) else {
+			return;
+		};
+		n.open = n.open.saturating_sub(1);
+		n.writers = n.writers.saturating_sub(u32::from(write));
+		if n.open > 0 {
+			return;
+		}
+		if !n.linked {
+			self.nodes.remove(&ino);
+			return;
+		}
+		match n.backing {
+			Backing::Device => {
+				if n.dirty {
+					error!("changes to {path} were not saved to the calculator");
+					n.dirty = false;
+					let parent = n.parent;
+					n.data = None;
+					self.stale(parent);
+				} else {
+					n.data = None;
+				}
+			}
+			Backing::Pending => {
+				error!("{path} was not saved to the calculator");
+				let parent = n.parent;
+				self.unlink(ino);
+				self.stale(parent);
+			}
+			Backing::Local => {}
+		}
+	}
+}
+
+/// The errno for a calculator error (design.md, Filesystem).
+pub(crate) fn errno(e: &Error) -> Errno {
+	match e {
+		Error::NotFound(_) => Errno::ENOENT,
+		Error::AlreadyExists(_) => Errno::EEXIST,
+		Error::NotEmpty(_) => Errno::ENOTEMPTY,
+		Error::IsDirectory(_) => Errno::EISDIR,
+		Error::NotDirectory(_) => Errno::ENOTDIR,
+		Error::InvalidPath(_) => Errno::EINVAL,
+		Error::StorageFull => Errno::ENOSPC,
+		Error::Refused(_) => Errno::EPERM,
+		Error::Unsupported(_) => Errno::ENOTSUP,
+		Error::Busy(_) | Error::Transport(TransportError::Busy(_)) => Errno::EBUSY,
+		Error::Protocol(_) | Error::Transport(_) => Errno::EIO,
+	}
+}
+
+/// Log a failed calculator request and return its errno.
+fn failed(op: &str, path: &str, e: Error) -> Errno {
+	let n = errno(&e);
+	// Expected answers, busy included (TI's software holds the calculator; the daemon logs the lease once).
+	if matches!(n, Errno::ENOENT | Errno::EEXIST | Errno::ENOTEMPTY | Errno::EBUSY) {
+		debug!("{op} {path}: {e}");
+	} else {
+		warn!("{op} {path}: {e}");
+	}
+	n
+}
+
+fn utf8(name: &OsStr, otherwise: Errno) -> Result<&str, Errno> {
+	name.to_str().ok_or(otherwise)
+}
+
+/// The filesystem state and the calculator it mirrors.
+pub(crate) struct Core {
+	calc: SharedCalculator,
+	state: Mutex<State>,
+	/// How long listings, attributes and device information stay cached.
+	pub(crate) ttl: Duration,
+	read_only: bool,
+	uid: u32,
+	gid: u32,
+	/// Where temporary files still in memory go when the mount ends.
+	recovery: PathBuf,
+	scratch_limit: u64,
+}
+
+impl Core {
+	pub(crate) fn new(
+		calc: SharedCalculator,
+		ttl: Duration,
+		read_only: bool,
+		(uid, gid): (u32, u32),
+		recovery: PathBuf,
+	) -> Core {
+		let mut st = State {
+			next_ino: ROOT + 1,
+			next_fh: 1,
+			..State::default()
+		};
+		st.nodes.insert(
+			ROOT,
+			Node::new(ROOT, String::new(), EntryKind::Directory, Backing::Device),
+		);
+		Core {
+			calc,
+			state: Mutex::new(st),
+			ttl,
+			read_only,
+			uid,
+			gid,
+			recovery,
+			scratch_limit: SCRATCH_LIMIT,
+		}
+	}
+
+	fn state(&self) -> MutexGuard<'_, State> {
+		self.state.lock().unwrap_or_else(PoisonError::into_inner)
+	}
+
+	fn dev(&self) -> Dev<'_> {
+		self.calc.lock().unwrap_or_else(PoisonError::into_inner)
+	}
+
+	fn writable(&self) -> Result<(), Errno> {
+		if self.read_only { Err(Errno::EROFS) } else { Ok(()) }
+	}
+
+	fn attr(&self, st: &State, ino: u64) -> Result<FileAttr, Errno> {
+		let n = st.node(ino)?;
+		let time = n.mtime.unwrap_or(n.seen);
+		let (kind, perm) = match n.kind {
+			EntryKind::Directory => (FileType::Directory, if self.read_only { 0o555 } else { 0o755 }),
+			EntryKind::File if self.read_only || !n.writable() => (FileType::RegularFile, 0o444),
+			EntryKind::File => (FileType::RegularFile, 0o644),
+		};
+		let size = n.size();
+		Ok(FileAttr {
+			ino: INodeNo(ino),
+			size,
+			blocks: size.div_ceil(512),
+			atime: time,
+			mtime: time,
+			ctime: time,
+			crtime: time,
+			kind,
+			perm,
+			nlink: 1,
+			uid: self.uid,
+			gid: self.gid,
+			rdev: 0,
+			blksize: BLOCK,
+			flags: 0,
+		})
+	}
+
+	/// Make the listing of folder `dir` fresh. The caller holds the device.
+	fn listed(&self, dev: &mut Dev<'_>, dir: u64) -> Result<(), Errno> {
+		let path = {
+			let st = self.state();
+			if st.node(dir)?.kind != EntryKind::Directory {
+				return Err(Errno::ENOTDIR);
+			}
+			if st.fresh(dir, self.ttl) {
+				return Ok(());
+			}
+			st.path(dir)?
+		};
+		match dev.list_dir(&path) {
+			Ok(entries) => {
+				self.state().merge(dir, entries);
+				Ok(())
+			}
+			Err(e) => {
+				if matches!(e, Error::NotFound(_) | Error::NotDirectory(_)) {
+					let mut st = self.state();
+					let parent = st.parent(dir);
+					st.stale(parent);
+				}
+				Err(failed("list", &path, e))
+			}
+		}
+	}
+
+	/// Run `f` once folder `dir` is listed; without the device when the listing is fresh.
+	fn with_listed<R>(&self, dir: u64, f: impl FnOnce(&mut State) -> Result<R, Errno>) -> Result<R, Errno> {
+		{
+			let mut st = self.state();
+			if st.fresh(dir, self.ttl) {
+				return f(&mut st);
+			}
+		}
+		let mut dev = self.dev();
+		self.listed(&mut dev, dir)?;
+		f(&mut self.state())
+	}
+
+	/// Fetch a whole file into memory unless it is there already. The caller holds the device.
+	fn load(&self, dev: &mut Dev<'_>, ino: u64) -> Result<(), Errno> {
+		let path = {
+			let st = self.state();
+			if st.node(ino)?.data.is_some() {
+				return Ok(());
+			}
+			st.path(ino)?
+		};
+		let data = dev.read_file(&path, &mut |_| {}).map_err(|e| {
+			let mut st = self.state();
+			let parent = st.parent(ino);
+			st.stale(parent);
+			failed("read", &path, e)
+		})?;
+		debug!("read {path} ({} bytes)", data.len());
+		let mut st = self.state();
+		let node = st.node_mut(ino)?;
+		if node.data.is_none() {
+			node.size = data.len() as u64;
+			node.data = Some(data);
+		}
+		Ok(())
+	}
+
+	/// Upload a dirty file. The caller holds the device.
+	fn upload(&self, dev: &mut Dev<'_>, ino: u64) -> Result<(), Errno> {
+		let (path, data, version) = {
+			let st = self.state();
+			if !st.needs_upload(ino) {
+				return Ok(());
+			}
+			let n = st.node(ino)?;
+			(st.path(ino)?, n.data.clone().unwrap_or_default(), n.version)
+		};
+		let result = dev.write_file(&path, &data, &mut |_| {});
+		let mut st = self.state();
+		st.statfs = None;
+		let parent = st.parent(ino);
+		match result {
+			Ok(()) => {
+				info!("saved {path} ({} bytes)", data.len());
+				if let Ok(n) = st.node_mut(ino) {
+					n.backing = Backing::Device;
+					n.size = data.len() as u64;
+					n.mtime = None;
+					n.seen = SystemTime::now();
+					n.failed = false;
+					if n.version == version {
+						n.dirty = false;
+					}
+				}
+				Ok(())
+			}
+			Err(e) => {
+				if let Ok(n) = st.node_mut(ino) {
+					n.failed = n.version == version;
+				}
+				st.stale(parent);
+				Err(failed("write", &path, e))
+			}
+		}
+	}
+
+	pub(crate) fn lookup(&self, parent: u64, name: &OsStr) -> Result<FileAttr, Errno> {
+		let name = utf8(name, Errno::ENOENT)?;
+		self.with_listed(parent, |st| {
+			let ino = st.child(parent, name).ok_or(Errno::ENOENT)?;
+			self.attr(st, ino)
+		})
+	}
+
+	pub(crate) fn getattr(&self, ino: u64) -> Result<FileAttr, Errno> {
+		let parent = {
+			let st = self.state();
+			let n = st.node(ino)?;
+			if ino == ROOT
+				|| n.backing != Backing::Device
+				|| n.data.is_some()
+				|| !n.linked
+				|| st.fresh(n.parent, self.ttl)
+			{
+				return self.attr(&st, ino);
+			}
+			n.parent
+		};
+		self.with_listed(parent, |st| self.attr(st, ino))
+	}
+
+	/// Change the size (`truncate`, `O_TRUNC`); mode, owner and time changes are accepted and ignored, since
+	/// the calculator stores none of them.
+	pub(crate) fn setattr(&self, ino: u64, size: Option<u64>) -> Result<FileAttr, Errno> {
+		if let Some(size) = size {
+			self.writable()?;
+			self.truncate(ino, size)?;
+		}
+		self.getattr(ino)
+	}
+
+	fn truncate(&self, ino: u64, size: u64) -> Result<(), Errno> {
+		if size > MAX_FILE {
+			return Err(Errno::EFBIG);
+		}
+		let len = usize::try_from(size).map_err(|_| Errno::EFBIG)?;
+		// Resize the copy in memory; `false` when the file has to be fetched first.
+		let resize = |st: &mut State| -> Result<bool, Errno> {
+			let n = st.node(ino)?;
+			if n.kind == EntryKind::Directory {
+				return Err(Errno::EISDIR);
+			}
+			if !n.writable() {
+				return Err(Errno::EACCES);
+			}
+			st.scratch_room(ino, len, self.scratch_limit)?;
+			let n = st.node_mut(ino)?;
+			if len == 0 && n.data.is_none() {
+				n.data = Some(Vec::new());
+			}
+			let Some(d) = n.data.as_mut() else {
+				return Ok(false);
+			};
+			d.resize(len, 0);
+			n.changed();
+			Ok(true)
+		};
+		let mut dev = None;
+		if !resize(&mut self.state())? {
+			let mut d = self.dev();
+			self.load(&mut d, ino)?;
+			resize(&mut self.state())?;
+			dev = Some(d);
+		}
+		// A writer uploads when it closes the file; otherwise truncate(2) changes the calculator now, also while
+		// readers have the file open.
+		if self
+			.state()
+			.node(ino)
+			.is_ok_and(|n| n.writers > 0 || n.backing == Backing::Local)
+		{
+			return Ok(());
+		}
+		let mut dev = dev.unwrap_or_else(|| self.dev());
+		let result = self.upload(&mut dev, ino);
+		let mut st = self.state();
+		if let Ok(n) = st.node_mut(ino)
+			&& (n.open == 0 || result.is_err())
+		{
+			// Closed, or the change failed: readers fetch the calculator's copy again.
+			n.data = None;
+			n.dirty = false;
+		}
+		result
+	}
+
+	pub(crate) fn open(&self, ino: u64, write: bool) -> Result<u64, Errno> {
+		let mut st = self.state();
+		let n = st.node(ino)?;
+		if n.kind == EntryKind::Directory {
+			return Err(Errno::EISDIR);
+		}
+		if write {
+			self.writable()?;
+			if !n.writable() {
+				return Err(Errno::EACCES);
+			}
+		}
+		st.open(ino, write)
+	}
+
+	/// Create and open a regular file. Documents are uploaded on flush; tools' temporary files stay in memory;
+	/// any other name is refused with `EINVAL` before anything is sent.
+	pub(crate) fn create(&self, parent: u64, name: &OsStr, excl: bool, trunc: bool) -> Result<(FileAttr, u64), Errno> {
+		self.writable()?;
+		let name = utf8(name, Errno::EINVAL)?;
+		let class = names::file_class(name)?;
+		let mut dev = self.dev();
+		self.listed(&mut dev, parent)?;
+		let mut st = self.state();
+		match class {
+			Class::Document if st.twin(parent, name, 0) => return Err(Errno::EEXIST),
+			Class::Document => names::fits(&names::join(&st.path(parent)?, name))?,
+			Class::Scratch if name.len() > names::NAME_MAX => return Err(Errno::ENAMETOOLONG),
+			Class::Scratch => {}
+		}
+		if let Some(ino) = st.child(parent, name) {
+			let n = st.node_mut(ino)?;
+			if excl {
+				return Err(Errno::EEXIST);
+			}
+			if n.kind == EntryKind::Directory {
+				return Err(Errno::EISDIR);
+			}
+			if !n.writable() {
+				return Err(Errno::EACCES);
+			}
+			if trunc {
+				n.data = Some(Vec::new());
+				n.changed();
+			}
+			let fh = st.open(ino, true)?;
+			return Ok((self.attr(&st, ino)?, fh));
+		}
+		let backing = match class {
+			Class::Document => Backing::Pending,
+			Class::Scratch => Backing::Local,
+		};
+		let mut node = Node::new(parent, name.to_owned(), EntryKind::File, backing);
+		node.data = Some(Vec::new());
+		node.dirty = backing == Backing::Pending;
+		let ino = st.add(node);
+		let fh = st.open(ino, true)?;
+		Ok((self.attr(&st, ino)?, fh))
+	}
+
+	/// `mknod` of a regular file: created on the calculator at once. Other node types do not exist there.
+	pub(crate) fn mknod(&self, parent: u64, name: &OsStr, regular: bool) -> Result<FileAttr, Errno> {
+		if !regular {
+			return Err(Errno::EPERM);
+		}
+		let (attr, fh) = self.create(parent, name, true, false)?;
+		let result = self.flush(fh);
+		self.release(fh);
+		result.map(|()| attr)
+	}
+
+	pub(crate) fn read(&self, fh: u64, offset: u64, size: u32) -> Result<Vec<u8>, Errno> {
+		let slice = |d: &[u8]| {
+			let start = usize::try_from(offset).unwrap_or(usize::MAX).min(d.len());
+			let end = start.saturating_add(size as usize).min(d.len());
+			d[start..end].to_vec()
+		};
+		let ino = {
+			let st = self.state();
+			let ino = st.handle(fh)?.ino;
+			if let Some(d) = &st.node(ino)?.data {
+				return Ok(slice(d));
+			}
+			ino
+		};
+		let mut dev = self.dev();
+		self.load(&mut dev, ino)?;
+		let st = self.state();
+		st.node(ino)?.data.as_deref().map(slice).ok_or(Errno::EIO)
+	}
+
+	pub(crate) fn write(&self, fh: u64, offset: u64, bytes: &[u8]) -> Result<u32, Errno> {
+		let written = u32::try_from(bytes.len()).map_err(|_| Errno::EINVAL)?;
+		let end = offset
+			.checked_add(bytes.len() as u64)
+			.filter(|&end| end <= MAX_FILE)
+			.ok_or(Errno::EFBIG)?;
+		let (start, end) = (offset as usize, end as usize);
+		let splice = |st: &mut State, ino: u64| -> Result<bool, Errno> {
+			if st.node(ino)?.data.is_none() {
+				return Ok(false);
+			}
+			st.scratch_room(ino, end, self.scratch_limit)?;
+			let n = st.node_mut(ino)?;
+			let Some(d) = n.data.as_mut() else {
+				return Ok(false);
+			};
+			if d.len() < end {
+				d.resize(end, 0);
+			}
+			d[start..end].copy_from_slice(bytes);
+			n.changed();
+			Ok(true)
+		};
+		let ino = {
+			let mut st = self.state();
+			let h = st.handle(fh)?;
+			if !h.write {
+				return Err(Errno::EBADF);
+			}
+			let ino = h.ino;
+			if splice(&mut st, ino)? {
+				return Ok(written);
+			}
+			ino
+		};
+		// The rest of the file must survive a partial overwrite.
+		let mut dev = self.dev();
+		self.load(&mut dev, ino)?;
+		splice(&mut self.state(), ino)?;
+		Ok(written)
+	}
+
+	/// `close()` of a writer: upload if changed, and report the result to the writer.
+	pub(crate) fn flush(&self, fh: u64) -> Result<(), Errno> {
+		let ino = {
+			let st = self.state();
+			let h = st.handle(fh)?;
+			if !h.write || !st.needs_upload(h.ino) {
+				return Ok(());
+			}
+			h.ino
+		};
+		self.upload(&mut self.dev(), ino)
+	}
+
+	pub(crate) fn fsync(&self, fh: u64) -> Result<(), Errno> {
+		let ino = self.state().handle(fh)?.ino;
+		self.upload(&mut self.dev(), ino)
+	}
+
+	/// The last close of a handle. Changes not uploaded by a flush (writes through `mmap`) are uploaded here;
+	/// a failure can no longer reach the writer and is logged.
+	pub(crate) fn release(&self, fh: u64) {
+		let ino = {
+			let mut st = self.state();
+			let Some(h) = st.handles.remove(&fh) else {
+				return;
+			};
+			let retry = h.write && st.needs_upload(h.ino) && st.nodes.get(&h.ino).is_some_and(|n| !n.failed);
+			if !retry {
+				st.close(h.ino, h.write);
+				return;
+			}
+			h.ino
+		};
+		let mut dev = self.dev();
+		if let Err(e) = self.upload(&mut dev, ino) {
+			debug!("upload at release failed: {e:?}");
+		}
+		self.state().close(ino, true);
+	}
+
+	pub(crate) fn opendir(&self, ino: u64) -> Result<u64, Errno> {
+		self.with_listed(ino, |st| {
+			let n = st.node(ino)?;
+			let mut items = vec![
+				DirItem {
+					ino,
+					kind: FileType::Directory,
+					name: ".".into(),
+				},
+				DirItem {
+					ino: n.parent,
+					kind: FileType::Directory,
+					name: "..".into(),
+				},
+			];
+			items.extend(n.children.iter().filter_map(|&c| {
+				let c_node = st.nodes.get(&c)?;
+				Some(DirItem {
+					ino: c,
+					kind: match c_node.kind {
+						EntryKind::Directory => FileType::Directory,
+						EntryKind::File => FileType::RegularFile,
+					},
+					name: c_node.name.clone(),
+				})
+			}));
+			let fh = st.next_fh;
+			st.next_fh += 1;
+			st.dirs.insert(fh, items);
+			Ok(fh)
+		})
+	}
+
+	/// Entries of an open directory from `offset` on; `add` returns `true` when the reply buffer is full.
+	pub(crate) fn readdir(
+		&self,
+		fh: u64,
+		offset: u64,
+		mut add: impl FnMut(u64, u64, FileType, &str) -> bool,
+	) -> Result<(), Errno> {
+		let st = self.state();
+		let items = st.dirs.get(&fh).ok_or(Errno::EBADF)?;
+		let skip = usize::try_from(offset).unwrap_or(usize::MAX);
+		for (i, it) in items.iter().enumerate().skip(skip) {
+			if add(it.ino, i as u64 + 1, it.kind, &it.name) {
+				break;
+			}
+		}
+		Ok(())
+	}
+
+	pub(crate) fn releasedir(&self, fh: u64) {
+		self.state().dirs.remove(&fh);
+	}
+
+	pub(crate) fn mkdir(&self, parent: u64, name: &OsStr) -> Result<FileAttr, Errno> {
+		self.writable()?;
+		let name = utf8(name, Errno::EINVAL)?;
+		names::dir_name(name)?;
+		let mut dev = self.dev();
+		self.listed(&mut dev, parent)?;
+		let path = {
+			let st = self.state();
+			if st.child(parent, name).is_some() || st.twin(parent, name, 0) {
+				return Err(Errno::EEXIST);
+			}
+			names::join(&st.path(parent)?, name)
+		};
+		names::fits(&path)?;
+		dev.create_dir(&path).map_err(|e| {
+			self.state().stale(parent);
+			failed("create folder", &path, e)
+		})?;
+		let mut st = self.state();
+		let mut node = Node::new(parent, name.to_owned(), EntryKind::Directory, Backing::Device);
+		node.listed = Some(Instant::now());
+		let ino = st.add(node);
+		self.attr(&st, ino)
+	}
+
+	pub(crate) fn unlink(&self, parent: u64, name: &OsStr) -> Result<(), Errno> {
+		self.writable()?;
+		let name = utf8(name, Errno::ENOENT)?;
+		let mut dev = self.dev();
+		self.listed(&mut dev, parent)?;
+		let (ino, path) = {
+			let mut st = self.state();
+			let ino = st.child(parent, name).ok_or(Errno::ENOENT)?;
+			let n = st.node(ino)?;
+			if n.kind == EntryKind::Directory {
+				return Err(Errno::EISDIR);
+			}
+			if n.backing != Backing::Device {
+				st.unlink(ino);
+				return Ok(());
+			}
+			(ino, st.path(ino)?)
+		};
+		let result = dev.delete_file(&path);
+		let mut st = self.state();
+		st.statfs = None;
+		match result {
+			Ok(()) => {
+				st.unlink(ino);
+				Ok(())
+			}
+			Err(e) => {
+				st.stale(parent);
+				Err(failed("delete", &path, e))
+			}
+		}
+	}
+
+	pub(crate) fn rmdir(&self, parent: u64, name: &OsStr) -> Result<(), Errno> {
+		self.writable()?;
+		let name = utf8(name, Errno::ENOENT)?;
+		let mut dev = self.dev();
+		self.listed(&mut dev, parent)?;
+		let ino = {
+			let st = self.state();
+			let ino = st.child(parent, name).ok_or(Errno::ENOENT)?;
+			if st.node(ino)?.kind != EntryKind::Directory {
+				return Err(Errno::ENOTDIR);
+			}
+			ino
+		};
+		// Scratch files count: they are listed in the folder.
+		self.listed(&mut dev, ino)?;
+		let path = {
+			let st = self.state();
+			if !st.node(ino)?.children.is_empty() {
+				return Err(Errno::ENOTEMPTY);
+			}
+			st.path(ino)?
+		};
+		let result = dev.delete_dir(&path);
+		let mut st = self.state();
+		match result {
+			Ok(()) => {
+				st.unlink(ino);
+				Ok(())
+			}
+			Err(e) => {
+				st.stale(parent);
+				st.stale(ino);
+				Err(failed("delete folder", &path, e))
+			}
+		}
+	}
+
+	pub(crate) fn rename(
+		&self,
+		parent: u64,
+		name: &OsStr,
+		newparent: u64,
+		newname: &OsStr,
+		noreplace: bool,
+	) -> Result<(), Errno> {
+		self.writable()?;
+		let name = utf8(name, Errno::ENOENT)?;
+		let newname = utf8(newname, Errno::EINVAL)?;
+		if !names::valid(newname) {
+			return Err(Errno::EINVAL);
+		}
+		let mut dev = self.dev();
+		self.listed(&mut dev, parent)?;
+		self.listed(&mut dev, newparent)?;
+		let (src, dst, kind) = {
+			let st = self.state();
+			let src = st.child(parent, name).ok_or(Errno::ENOENT)?;
+			(src, st.child(newparent, newname), st.node(src)?.kind)
+		};
+		if dst == Some(src) {
+			return Ok(());
+		}
+		if noreplace && dst.is_some() {
+			return Err(Errno::EEXIST);
+		}
+		if self.state().twin(newparent, newname, src) {
+			return Err(Errno::EEXIST);
+		}
+		if parent == newparent && name != newname && name.to_lowercase() == newname.to_lowercase() {
+			return self.recase(&mut dev, src, parent, newname);
+		}
+		let result = match kind {
+			EntryKind::Directory => self.rename_dir(&mut dev, src, dst, newparent, newname),
+			EntryKind::File => self.rename_file(&mut dev, src, dst, newparent, newname),
+		};
+		if result.is_err() {
+			let mut st = self.state();
+			st.stale(parent);
+			st.stale(newparent);
+		}
+		result
+	}
+
+	/// Change only the letter case of a name. The calculator sees the old and the new name as one and refuses
+	/// the rename, so it goes through a temporary name; if the second step fails the entry keeps its old name.
+	fn recase(&self, dev: &mut Dev<'_>, src: u64, parent: u64, newname: &str) -> Result<(), Errno> {
+		let (backing, kind, from, to) = {
+			let st = self.state();
+			let n = st.node(src)?;
+			(
+				n.backing,
+				n.kind,
+				st.path(src)?,
+				names::join(&st.path(parent)?, newname),
+			)
+		};
+		match kind {
+			EntryKind::Directory => names::dir_name(newname)?,
+			EntryKind::File if backing == Backing::Local => {}
+			EntryKind::File if names::storable(newname) => {}
+			EntryKind::File => return Err(Errno::EINVAL),
+		}
+		if backing == Backing::Device {
+			let suffix = if kind == EntryKind::File { ".tns" } else { "" };
+			let tmp = names::join(&self.state().path(parent)?, &format!(".nspire-recase-{src}{suffix}"));
+			names::fits(&to)?;
+			names::pair_fits(&from, &tmp)?;
+			names::pair_fits(&tmp, &to)?;
+			let renamed = dev.rename(&from, &tmp).and_then(|()| {
+				dev.rename(&tmp, &to).inspect_err(|_| {
+					let _ = dev.rename(&tmp, &from);
+				})
+			});
+			if let Err(e) = renamed {
+				self.state().stale(parent);
+				return Err(failed("rename", &from, e));
+			}
+		}
+		self.state().move_node(src, parent, newname);
+		Ok(())
+	}
+
+	fn rename_dir(
+		&self,
+		dev: &mut Dev<'_>,
+		src: u64,
+		dst: Option<u64>,
+		newparent: u64,
+		newname: &str,
+	) -> Result<(), Errno> {
+		names::dir_name(newname)?;
+		if let Some(d) = dst {
+			if self.state().node(d)?.kind != EntryKind::Directory {
+				return Err(Errno::ENOTDIR);
+			}
+			self.listed(dev, d)?;
+		}
+		let (from, to) = {
+			let st = self.state();
+			if st.is_within(newparent, src) {
+				return Err(Errno::EINVAL);
+			}
+			if let Some(d) = dst
+				&& !st.node(d)?.children.is_empty()
+			{
+				return Err(Errno::ENOTEMPTY);
+			}
+			(st.path(src)?, names::join(&st.path(newparent)?, newname))
+		};
+		names::fits(&to)?;
+		names::pair_fits(&from, &to)?;
+		// POSIX lets a folder replace an empty folder; the calculator's rename needs the target gone.
+		if let Some(d) = dst {
+			dev.delete_dir(&to).map_err(|e| failed("delete folder", &to, e))?;
+			self.state().unlink(d);
+		}
+		dev.rename(&from, &to).map_err(|e| failed("rename", &from, e))?;
+		self.state().move_node(src, newparent, newname);
+		Ok(())
+	}
+
+	fn rename_file(
+		&self,
+		dev: &mut Dev<'_>,
+		src: u64,
+		dst: Option<u64>,
+		newparent: u64,
+		newname: &str,
+	) -> Result<(), Errno> {
+		let (backing, from, to, dst_backing) = {
+			let st = self.state();
+			let d = dst.map(|d| st.node(d)).transpose()?;
+			if d.is_some_and(|d| d.kind == EntryKind::Directory) {
+				return Err(Errno::EISDIR);
+			}
+			(
+				st.node(src)?.backing,
+				st.path(src)?,
+				names::join(&st.path(newparent)?, newname),
+				d.map(|d| d.backing),
+			)
+		};
+		let class = names::file_class(newname)?;
+		let finish = |st: &mut State| {
+			if let Some(d) = dst {
+				st.unlink(d);
+			}
+			st.move_node(src, newparent, newname);
+		};
+		match (backing, class) {
+			(Backing::Local, Class::Scratch) => {
+				if newname.len() > names::NAME_MAX {
+					return Err(Errno::ENAMETOOLONG);
+				}
+				// A calculator file never gives way to one held only in memory.
+				if dst_backing.is_some_and(|b| b != Backing::Local) {
+					return Err(Errno::EPERM);
+				}
+				finish(&mut self.state());
+			}
+			// Calculator data never moves into memory-only scratch files.
+			(_, Class::Scratch) => return Err(Errno::EPERM),
+			// The usual end of a save or a sync: upload the scratch file under its real name.
+			(Backing::Local, Class::Document) => {
+				names::fits(&to)?;
+				let data = self.state().node(src)?.data.clone().unwrap_or_default();
+				dev.write_file(&to, &data, &mut |_| {})
+					.map_err(|e| failed("write", &to, e))?;
+				info!("saved {to} ({} bytes)", data.len());
+				let mut st = self.state();
+				st.statfs = None;
+				finish(&mut st);
+				let n = st.node_mut(src)?;
+				n.backing = Backing::Device;
+				n.size = data.len() as u64;
+				n.mtime = None;
+				n.seen = SystemTime::now();
+				n.dirty = false;
+				n.failed = false;
+				if n.open == 0 {
+					n.data = None;
+				}
+			}
+			// Not uploaded yet: the upload goes to the new name.
+			(Backing::Pending, Class::Document) => {
+				names::fits(&to)?;
+				finish(&mut self.state());
+			}
+			(Backing::Device, Class::Document) => {
+				names::fits(&to)?;
+				names::pair_fits(&from, &to)?;
+				if dst_backing == Some(Backing::Device) {
+					self.replace(dev, &from, &to)?;
+				} else {
+					dev.rename(&from, &to).map_err(|e| failed("rename", &from, e))?;
+				}
+				finish(&mut self.state());
+			}
+		}
+		Ok(())
+	}
+
+	/// Rename `from` over the existing file `to`; the calculator refuses to rename onto an existing name.
+	/// Copying first keeps a complete file at `to` throughout. Without room for the copy, the target is deleted
+	/// first: if the link fails between the two steps, the new contents survive under the old name.
+	fn replace(&self, dev: &mut Dev<'_>, from: &str, to: &str) -> Result<(), Errno> {
+		self.state().statfs = None;
+		match dev.copy_file(from, to, true) {
+			Ok(()) => dev.delete_file(from).map_err(|e| failed("delete", from, e)),
+			Err(Error::StorageFull | Error::Unsupported(_) | Error::Refused(_)) => {
+				info!("no room to copy {from} over {to}: deleting the target first");
+				dev.delete_file(to).map_err(|e| failed("delete", to, e))?;
+				dev.rename(from, to).map_err(|e| failed("rename", from, e))
+			}
+			Err(e) => Err(failed("copy", from, e)),
+		}
+	}
+
+	/// Save the temporary files still in memory to the recovery folder, at `<recovery>/<path on the
+	/// calculator>`, each logged; called when the mount ends. A file saved before is saved again only if it
+	/// changed, to the same place; an existing file of an earlier mount is never overwritten.
+	pub(crate) fn rescue(&self) {
+		let mut st = self.state();
+		let mut inos: Vec<u64> = st
+			.nodes
+			.iter()
+			.filter(|(_, n)| n.backing == Backing::Local && n.linked)
+			.map(|(&ino, _)| ino)
+			.collect();
+		inos.sort_unstable();
+		for ino in inos {
+			let Ok(path) = st.path(ino) else {
+				continue;
+			};
+			let Some(n) = st.nodes.get_mut(&ino) else {
+				continue;
+			};
+			let target = match &n.rescued {
+				Some((v, _)) if *v == n.version => continue,
+				Some((_, saved)) => saved.clone(),
+				None => free_name(&self.recovery.join(path.trim_start_matches('/'))),
+			};
+			match save(&target, n.data.as_deref().unwrap_or_default()) {
+				Ok(()) => {
+					warn!(
+						"{path} only existed in memory (the calculator stores .tns documents): saved to {}",
+						target.display()
+					);
+					n.rescued = Some((n.version, target));
+				}
+				Err(e) => error!(
+					"{path} only existed in memory and could not be saved to {}: {e}",
+					target.display()
+				),
+			}
+		}
+	}
+
+	pub(crate) fn statfs(&self) -> Result<Statfs, Errno> {
+		if let Some((at, s)) = self.state().statfs
+			&& at.elapsed() < self.ttl
+		{
+			return Ok(s);
+		}
+		let info = self.dev().info().map_err(|e| failed("device info", "", e))?;
+		let s = Statfs {
+			blocks: info.total_storage / u64::from(BLOCK),
+			free: info.free_storage / u64::from(BLOCK),
+		};
+		self.state().statfs = Some((Instant::now(), s));
+		Ok(s)
+	}
+}
+
+/// `path`, or `path (2)`, `path (3)`, ... when it exists.
+fn free_name(path: &Path) -> PathBuf {
+	let name = path
+		.file_name()
+		.map(|n| n.to_string_lossy().into_owned())
+		.unwrap_or_default();
+	(1..)
+		.map(|i| {
+			if i == 1 {
+				path.to_owned()
+			} else {
+				path.with_file_name(format!("{name} ({i})"))
+			}
+		})
+		.find(|p| !p.exists())
+		.unwrap_or_else(|| path.to_owned())
+}
+
+/// Write `data` to `path`, readable by the user only.
+fn save(path: &Path, data: &[u8]) -> io::Result<()> {
+	if let Some(dir) = path.parent() {
+		DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+	}
+	let mut f = OpenOptions::new()
+		.write(true)
+		.create(true)
+		.truncate(true)
+		.mode(0o600)
+		.open(path)?;
+	f.write_all(data)?;
+	f.sync_all()
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

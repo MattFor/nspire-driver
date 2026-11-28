@@ -1,0 +1,31 @@
+[package]
+name = "nspire-link"
+description = "USB link protocol for TI-Nspire calculators (CX II and earlier)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/nspire-link"
+readme = "README.md"
+keywords = ["ti-nspire", "calculator", "usb", "protocol", "nspire"]
+categories = ["hardware-support", "os::linux-apis"]
+
+[features]
+default = ["png"]
+## `Screenshot::to_png`.
+png = ["dep:png"]
+
+[dependencies]
+log = "0.4.35"
+nusb = "0.2.9"
+png = { version = "0.18.1", optional = true }
+thiserror = "2"
+
+[dev-dependencies]
+nspire-sim = { path = "../nspire-sim" }
+proptest = "1.12.0"
+
+[lints]
+workspace = true

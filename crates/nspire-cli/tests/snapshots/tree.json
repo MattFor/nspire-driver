@@ -1,0 +1,63 @@
+{
+  "children": [
+    {
+      "kind": "file",
+      "modified": 1763400000,
+      "name": "a.tns",
+      "path": "/a.tns",
+      "size": 10
+    },
+    {
+      "kind": "file",
+      "modified": 1763400000,
+      "name": "b.tns",
+      "path": "/b.tns",
+      "size": 200000
+    },
+    {
+      "children": [],
+      "kind": "folder",
+      "modified": 1763400000,
+      "name": "Empty",
+      "path": "/Empty",
+      "size": 0
+    },
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "kind": "file",
+              "modified": 1763400000,
+              "name": "algebra.tns",
+              "path": "/School/Math/algebra.tns",
+              "size": 7
+            }
+          ],
+          "kind": "folder",
+          "modified": 1763400000,
+          "name": "Math",
+          "path": "/School/Math",
+          "size": 0
+        },
+        {
+          "kind": "file",
+          "modified": 1763400000,
+          "name": "notes.tns",
+          "path": "/School/notes.tns",
+          "size": 922
+        }
+      ],
+      "kind": "folder",
+      "modified": 1763400000,
+      "name": "School",
+      "path": "/School",
+      "size": 0
+    }
+  ],
+  "kind": "folder",
+  "modified": null,
+  "name": "/",
+  "path": "/",
+  "size": 0
+}

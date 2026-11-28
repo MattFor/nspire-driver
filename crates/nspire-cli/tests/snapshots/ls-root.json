@@ -1,0 +1,30 @@
+[
+  {
+    "kind": "file",
+    "modified": 1763400000,
+    "name": "a.tns",
+    "path": "/a.tns",
+    "size": 10
+  },
+  {
+    "kind": "file",
+    "modified": 1763400000,
+    "name": "b.tns",
+    "path": "/b.tns",
+    "size": 200000
+  },
+  {
+    "kind": "folder",
+    "modified": 1763400000,
+    "name": "Empty",
+    "path": "/Empty",
+    "size": 0
+  },
+  {
+    "kind": "folder",
+    "modified": 1763400000,
+    "name": "School",
+    "path": "/School",
+    "size": 0
+  }
+]

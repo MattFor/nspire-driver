@@ -1,0 +1,17 @@
+# XDG autostart entry: the desktop session starts nspired at login. Install it on systemd distros too, next to
+# packaging/systemd/nspired.service: GNOME and KDE skip this entry (X-systemd-skip) and start the unit through
+# graphical-session.target, while Xfce, MATE, Cinnamon and LXQt never reach that target but run this entry. A
+# second nspired exits with status 3. The installer replaces @BINDIR@ with the directory that holds nspired
+# (e.g. /usr/bin or /usr/local/bin; % doubled in Exec) and copies this file to /etc/xdg/autostart/ (all users)
+# or ~/.config/autostart/ (one user).
+[Desktop Entry]
+Type=Application
+Name=TI-Nspire daemon
+Comment=Shows plugged-in TI-Nspire calculators in the file manager and shares them with other programs
+Exec="@BINDIR@/nspired"
+TryExec=@BINDIR@/nspired
+Icon=accessories-calculator
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-systemd-skip=true

@@ -1,0 +1,21 @@
+# systemd user unit. The installer replaces @BINDIR@ with the directory that holds nspired (e.g. /usr/bin;
+# % doubled) and copies this file to /usr/lib/systemd/user/ (or ~/.config/systemd/user/); then, as the user:
+#   systemctl --user daemon-reload && systemctl --user enable --now nspired.service
+# Desktop notifications need the session's DBUS_SESSION_BUS_ADDRESS in the user manager, which desktop
+# sessions import at login; without it nspired logs them instead.
+[Unit]
+Description=TI-Nspire daemon (USB hotplug, automount, sharing, Wine bridge)
+Documentation=https://github.com/MattFor/nspire-driver
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart="@BINDIR@/nspired"
+Restart=on-failure
+RestartSec=2
+# 3: another nspired already runs (e.g. started by the XDG autostart entry).
+RestartPreventExitStatus=3 2
+
+[Install]
+WantedBy=graphical-session.target

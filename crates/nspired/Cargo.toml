@@ -1,0 +1,61 @@
+[package]
+name = "nspired"
+description = "TI-Nspire daemon: USB hotplug, one owner per calculator, automount, notifications, IPC and the Wine bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/nspired"
+readme = "README.md"
+keywords = ["ti-nspire", "daemon", "fuse", "hotplug", "calculator"]
+categories = ["hardware-support", "filesystem", "os::linux-apis"]
+
+[features]
+default = ["daemon"]
+## The daemon itself (`nspired::daemon` and the `nspired` binary). Clients that only need `nspired::Client`,
+## `connect()` and `list_devices()` use `default-features = false`.
+daemon = [
+	"dep:env_logger",
+	"dep:futures-core",
+	"dep:nspire-fs",
+	"dep:nspire-wine",
+	"dep:nusb",
+	"dep:signal-hook",
+	"dep:zbus",
+]
+
+## Test hook, not for users: `NSPIRE_SIM=<model>[,<model>...]` makes the binary serve simulated calculators
+## (`nspired::daemon::SimUsb`) instead of USB, so CLI and MCP tests can run against the real daemon.
+sim = ["daemon", "dep:nspire-sim"]
+
+[[bin]]
+name = "nspired"
+required-features = ["daemon"]
+
+[dependencies]
+log = "0.4.35"
+nspire-link = { path = "../nspire-link", version = "0.1.0" }
+png = "0.18.1"
+rustix = { version = "1.1.6", features = ["fs", "net", "process"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2"
+
+env_logger = { version = "0.11.11", optional = true }
+futures-core = { version = "0.3.34", optional = true }
+nspire-fs = { path = "../nspire-fs", version = "0.1.0", optional = true }
+nspire-sim = { path = "../nspire-sim", version = "0.1.0", optional = true }
+nspire-wine = { path = "../nspire-wine", version = "0.1.0", optional = true }
+nusb = { version = "0.2.9", optional = true }
+signal-hook = { version = "0.3.18", optional = true }
+zbus = { version = "5.19.0", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
+
+[dev-dependencies]
+nspire-sim = { path = "../nspire-sim" }
+# The integration tests drive the daemon through the `sim` feature's simulated bus.
+nspired = { path = ".", features = ["sim"] }
+
+[lints]
+workspace = true

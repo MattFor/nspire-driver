@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install tooling
+        run: |
+          rustup component add rustfmt clippy
+          rustup target add x86_64-pc-windows-gnu
+          curl -fsSL -o shfmt https://github.com/mvdan/sh/releases/download/v3.14.0/shfmt_v3.14.0_linux_amd64
+          sudo install shfmt /usr/local/bin/
+
+      - name: Rustfmt
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked --features nspire-cli/sim,nspired/sim -- -D warnings
+
+      - name: Clippy for the Wine shim
+        # Checking needs only the Rust target; linking the DLL (package job) needs mingw-w64.
+        run: cargo clippy -p nspire-wine --target x86_64-pc-windows-gnu --all-targets --locked -- -D warnings
+
+      - name: Rustdoc
+        # Library targets, as docs.rs builds them.
+        run: cargo doc --workspace --no-deps --locked --lib
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+      - name: Shell
+        run: |
+          shellcheck install .github/bump-version
+          shfmt -d -i 4 -ci -bn install .github/bump-version
+
+      - name: Prettier
+        run: npx --yes prettier@3.9.6 --check .
+
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  test:
+    name: Test (Rust ${{ matrix.rust }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # stable and the workspace's rust-version
+        rust: [stable, '1.88']
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust and FUSE
+        # fuse3 brings fusermount3, so the FUSE tests mount for real instead of skipping.
+        run: |
+          rustup toolchain install ${{ matrix.rust }} --profile minimal
+          rustup default ${{ matrix.rust }}
+          sudo apt-get update
+          sudo apt-get install -y fuse3
+          [ -w /dev/fuse ] || sudo chmod 666 /dev/fuse
+
+      - name: Tests
+        run: cargo test --workspace --locked --features nspire-cli/sim,nspired/sim
+
+  package:
+    name: Package
+    runs-on: ubuntu-24.04
+    env:
+      # ring (rustls, through nspire-update) compiles C for the target.
+      CC_x86_64_unknown_linux_musl: musl-gcc
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the musl and mingw-w64 toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools gcc-mingw-w64-x86-64
+          rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
+
+      - name: Build static binaries
+        run: |
+          cargo build --release --locked --target x86_64-unknown-linux-musl -p nspire-cli -p nspired
+          for b in nspire nspired; do
+            if readelf -d "target/x86_64-unknown-linux-musl/release/$b" | grep -q NEEDED; then
+              echo "::error::$b is dynamically linked"
+              exit 1
+            fi
+          done
+
+      - name: Build the Wine shim
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu -p nspire-wine
+
+      - name: Installer round trip
+        run: |
+          home=$(mktemp -d)
+          HOME=$home ./install --no-udev --bin-dir target/x86_64-unknown-linux-musl/release
+          test -x "$home/.local/bin/nspired"
+          HOME=$home ./install --uninstall
+          test -z "$(find "$home" -name 'nspire*')"
+
+      - name: Package dry run
+        run: cargo publish --dry-run --locked --workspace

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  TI-Nspire documents by name. File managers then know a .tns file's type without reading its first bytes,
+  which on a mounted calculator would download the whole file and show a transfer dialog on the handheld.
+  Install: xdg-mime install packaging/mime/nspire-driver.xml (per user), or copy it to
+  /usr/share/mime/packages/ and run update-mime-database /usr/share/mime.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-ti-nspire-document">
+    <comment>TI-Nspire document</comment>
+    <generic-icon name="x-office-document"/>
+    <glob pattern="*.tns"/>
+  </mime-type>
+</mime-info>

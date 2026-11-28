@@ -1,0 +1,46 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Calculator
+      description: Model and OS version, for example "TI-Nspire CX II CAS, OS 6.2". `nspire info` shows both.
+    validations:
+      required: true
+  - type: textarea
+    id: info
+    attributes:
+      label: nspire info --json
+      description: The output of `nspire info --json` (or `nspire devices --json` when the calculator cannot be opened).
+      render: json
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Distribution, desktop and file manager, and the output of `nspire --version`.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Plug the calculator in
+        2. Run ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        For the daemon, stop it, run `RUST_LOG=debug nspired` in a terminal, reproduce the problem and paste the relevant
+        lines. For the CLI, run the command again with `-vv`.
+      render: text

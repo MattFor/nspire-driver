@@ -1,0 +1,23 @@
+{
+  "battery": "ok",
+  "boot1_version": "1.1.0.8916",
+  "boot2_version": "4.5.5.79",
+  "cas": false,
+  "charging": true,
+  "file_extension": ".tns",
+  "free_ram": 33554432,
+  "free_storage": 98103061,
+  "hardware_type": 31,
+  "id": "10000000000000000000000000",
+  "lcd_bpp": 16,
+  "lcd_height": 240,
+  "lcd_width": 320,
+  "link": "classic",
+  "model": "TI-Nspire CX",
+  "name": "TI-Nspire CX",
+  "os_extension": ".tco",
+  "os_version": "4.5.5.79",
+  "run_level": 2,
+  "total_ram": 67108864,
+  "total_storage": 104857600
+}

@@ -1,0 +1,41 @@
+{
+  "complete": true,
+  "created_by": "nspire",
+  "device": {
+    "id": "1C0000000000000000000000000",
+    "model": "TI-Nspire CX II CAS",
+    "name": "TI-Nspire CX II CAS",
+    "os_version": "6.4.0.74"
+  },
+  "files": [
+    {
+      "modified": 1763400000,
+      "path": "/a.tns",
+      "size": 10
+    },
+    {
+      "modified": 1763400000,
+      "path": "/b.tns",
+      "size": 200000
+    },
+    {
+      "modified": 1763400000,
+      "path": "/School/Math/algebra.tns",
+      "size": 7
+    },
+    {
+      "modified": 1763400000,
+      "path": "/School/notes.tns",
+      "size": 922
+    }
+  ],
+  "finished": 0,
+  "folders": [
+    "/Empty",
+    "/School",
+    "/School/Math"
+  ],
+  "format": "nspire-backup",
+  "started": 0,
+  "version": 1
+}

@@ -1,0 +1,20 @@
+{
+  "files": [
+    {
+      "local": "out/a.tns",
+      "remote": "/a.tns",
+      "size": 10
+    },
+    {
+      "local": "out/b.tns",
+      "remote": "/b.tns",
+      "size": 200000
+    },
+    {
+      "local": "out/notes.tns",
+      "remote": "/School/notes.tns",
+      "size": 922
+    }
+  ],
+  "folders": []
+}

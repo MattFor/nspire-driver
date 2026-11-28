@@ -1,0 +1,28 @@
+[package]
+name = "nspire-tns"
+description = "Read, preview and write TI-Nspire .tns documents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/nspire-tns"
+readme = "README.md"
+keywords = ["ti-nspire", "tns", "calculator", "document", "python"]
+categories = ["parser-implementations", "encoding"]
+
+[dependencies]
+crc32fast = "1"
+des = "0.9"
+miniz_oxide = "0.9"
+roxmltree = "0.21"
+thiserror = "2"
+
+[dev-dependencies]
+# Real zlib, only to prove TI's DEFLATE streams rebuild byte for byte (corpus test).
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
+proptest = "1"
+
+[lints]
+workspace = true

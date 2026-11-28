@@ -1,0 +1,23 @@
+{
+  "battery": "unknown-255",
+  "boot1_version": "5.0.0.42",
+  "boot2_version": "6.2.0.7",
+  "cas": true,
+  "charging": true,
+  "file_extension": ".tns",
+  "free_ram": 32137492,
+  "free_storage": 92378901,
+  "hardware_type": 28,
+  "id": "1C0000000000000000000000000",
+  "lcd_bpp": 16,
+  "lcd_height": 240,
+  "lcd_width": 320,
+  "link": "cx2",
+  "model": "TI-Nspire CX II CAS",
+  "name": "TI-Nspire CX II CAS",
+  "os_extension": ".tcc2",
+  "os_version": "6.4.0.74",
+  "run_level": 4,
+  "total_ram": 35650680,
+  "total_storage": 96862208
+}

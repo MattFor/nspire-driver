@@ -1,0 +1,52 @@
+[package]
+name = "nspire-cli"
+description = "Command-line tool for TI-Nspire calculators: files, document previews, screenshots, key presses, backups and OS installation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["ti-nspire", "calculator", "cli", "usb", "screenshot"]
+categories = ["command-line-utilities", "hardware-support"]
+
+[[bin]]
+name = "nspire"
+path = "src/main.rs"
+
+[features]
+## The simulator test backend (`NSPIRE_SIM`, see src/backend/sim.rs). Only for this crate's tests:
+## `cargo test -p nspire-cli --features sim`. Release builds leave it out.
+sim = ["dep:nspire-sim", "nspire-update/test-server"]
+
+# The end-to-end tests drive the binary's simulator backend.
+[[test]]
+name = "cli"
+path = "tests/cli/main.rs"
+required-features = ["sim"]
+
+[dependencies]
+clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
+clap_complete = "4.5"
+clap_mangen = "0.3"
+indicatif = "0.18"
+log = { version = "0.4.35", features = ["std"] }
+nspire-link = { path = "../nspire-link", version = "0.1.0" }
+nspire-sim = { path = "../nspire-sim", version = "0.1.0", optional = true }
+nspire-tns = { path = "../nspire-tns", version = "0.1.0" }
+nspire-update = { path = "../nspire-update", version = "0.1.0" }
+# Client side only: talk to the daemon when it runs.
+nspired = { path = "../nspired", version = "0.1.0", default-features = false }
+serde_json = "1"
+
+[dev-dependencies]
+assert_cmd = "2"
+nspire-sim = { path = "../nspire-sim" }
+# A stand-in for TI's update feed for the os-update tests.
+nspire-update = { path = "../nspire-update", features = ["test-server"] }
+predicates = "3"
+tempfile = "3"
+
+[lints]
+workspace = true

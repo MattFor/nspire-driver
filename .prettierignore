@@ -1,0 +1,2 @@
+# Test fixtures, compared byte for byte (rewritten with NSPIRE_CLI_BLESS=1).
+crates/nspire-cli/tests/snapshots/

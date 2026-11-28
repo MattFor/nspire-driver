@@ -1,0 +1,27 @@
+[package]
+name = "nspire-fs"
+description = "FUSE filesystem that mounts a TI-Nspire calculator as a folder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/nspire-fs"
+readme = "README.md"
+keywords = ["ti-nspire", "fuse", "filesystem", "calculator", "usb"]
+categories = ["filesystem", "hardware-support"]
+
+[dependencies]
+# Pinned: every 0.x minor release of fuser changes the Filesystem trait. 0.18.0 (2026-07-22) mounts through
+# fusermount3 without linking libfuse.
+fuser = { version = "=0.18.0", default-features = false }
+libc = "0.2"
+log = "0.4.35"
+nspire-link = { path = "../nspire-link", version = "0.1.0", default-features = false }
+
+[dev-dependencies]
+nspire-sim = { path = "../nspire-sim" }
+
+[lints]
+workspace = true

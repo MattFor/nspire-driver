@@ -1,0 +1,37 @@
+[package]
+name = "nspire-update"
+description = "Find, download and check the newest TI-Nspire handheld OS from Texas Instruments' update feed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/nspire-update"
+readme = "../../README.md"
+keywords = ["ti-nspire", "calculator", "firmware", "update"]
+categories = ["command-line-utilities", "hardware-support"]
+
+[features]
+## `test_server` (a scripted stand-in for TI's feed) and `fake` (images in TI's layouts), for tests of this crate
+## and of the CLI.
+test-server = []
+
+[dependencies]
+crc32fast = "1"
+log = "0.4.35"
+miniz_oxide = "0.9"
+nspire-link = { path = "../nspire-link", version = "0.1.0" }
+serde_json = "1"
+thiserror = "2"
+# rustls with ring and the webpki root store; no gzip (OS images are sent as they are).
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+nspire-sim = { path = "../nspire-sim" }
+# The integration tests use the test server.
+nspire-update = { path = ".", features = ["test-server"] }
+tempfile = "3"
+
+[lints]
+workspace = true

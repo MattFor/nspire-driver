@@ -1,0 +1,219 @@
+#!/bin/sh
+# Installs nspire and nspired for the current user; --uninstall removes what the manifest lists, if unchanged.
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: ./install [--bin-dir DIR] [--no-udev]
+       ./install --uninstall
+
+Installs nspire and nspired into ${PREFIX:-$HOME/.local}/bin and the .tns MIME type, and starts nspired at
+login through an XDG autostart entry, plus a systemd user unit when systemd is the init. Builds with cargo
+unless --bin-dir names a directory holding prebuilt nspire and nspired. Never overwrites a file it did not
+install. Asks before installing the udev rule with sudo.
+
+  --bin-dir DIR   install the binaries in DIR instead of building them
+  --no-udev       leave the udev rule out
+  --uninstall     stop nspired and remove the files earlier runs installed, except those changed since
+EOF
+}
+
+die() {
+    printf 'install: %s\n' "$*" >&2
+    exit 1
+}
+
+bin_dir='' udev=yes action=install
+while [ $# -gt 0 ]; do
+    case $1 in
+        --bin-dir)
+            [ $# -ge 2 ] || die "--bin-dir needs a directory"
+            bin_dir=$(cd "$2" && pwd) || die "no such directory: $2"
+            shift 2
+            ;;
+        --no-udev)
+            udev=no
+            shift
+            ;;
+        --uninstall)
+            action=uninstall
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+cd "$(dirname "$0")"
+src=$PWD
+prefix=${PREFIX:-$HOME/.local}
+case $prefix in
+    /*) ;;
+    *) die "PREFIX must be an absolute path" ;;
+esac
+# The unit and the autostart entry quote the path; these characters would need escaping there too.
+case $prefix in
+    *[\"\$\`\\]* | *'
+'*) die "PREFIX must not contain \", \$, \`, \\ or a newline" ;;
+esac
+bindir=$prefix/bin
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+manifest=$data/nspire-driver/install-manifest
+mime=$data/mime/packages/nspire-driver.xml
+autostart=$config/autostart/nspired.desktop
+unit=$config/systemd/user/nspired.service
+rule=/etc/udev/rules.d/70-ti-nspire.rules
+reload_udev="sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=0451"
+systemd=no
+[ ! -d /run/systemd/system ] || systemd=yes
+
+ask() {
+    [ -t 0 ] || return 1
+    printf '%s [y/N] ' "$1"
+    read -r answer || return 1
+    case $answer in
+        [yY]*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+hash_of() {
+    sha256sum <"$1" | cut -c1-64
+}
+
+# Manifest lines are "<sha256> <path>".
+recorded() {
+    P=$1 awk 'substr($0, 66) == ENVIRON["P"] { print substr($0, 1, 64) }' "$manifest" 2>/dev/null
+}
+
+record() {
+    P=$1 awk 'substr($0, 66) != ENVIRON["P"]' "$manifest" >"$manifest.new"
+    printf '%s %s\n' "$(hash_of "$1")" "$1" >>"$manifest.new"
+    mv -f "$manifest.new" "$manifest"
+}
+
+# True when $1 is absent, or is the file an earlier run installed and nobody changed since.
+free() {
+    if [ ! -e "$1" ] && [ ! -L "$1" ]; then
+        return 0
+    fi
+    h=$(recorded "$1") && [ -n "$h" ] && [ -f "$1" ] && [ ! -L "$1" ] && [ "$(hash_of "$1")" = "$h" ]
+}
+
+put() {
+    install -Dm "$1" "$2" "$3"
+    record "$3"
+}
+
+# Copies $1 to $2 with @BINDIR@ replaced, and % doubled on Exec lines (systemd and desktop entry specifiers).
+subst() {
+    mkdir -p "$(dirname "$2")"
+    sed -e "s|@BINDIR@|$(printf '%s' "$bindir" | sed 's/[|&\\]/\\&/g')|g" -e '/^Exec/ s/%/%%/g' "$1" >"$2"
+    record "$2"
+}
+
+uninstall() {
+    [ -f "$manifest" ] || die "nothing to uninstall: $manifest does not exist"
+    if grep -q '/systemd/user/nspired\.service$' "$manifest" && command -v systemctl >/dev/null; then
+        systemctl --user disable --now nspired.service || true
+    fi
+    # The nspired the autostart entry started; SIGTERM lets it unmount first.
+    pkill -x -u "$(id -u)" nspired 2>/dev/null || true
+    while read -r _ f <&3; do
+        if ! free "$f"; then
+            printf 'Kept %s: it changed after ./install put it there\n' "$f"
+        elif [ ! -e "$f" ]; then
+            :
+        elif [ "$f" = "$rule" ]; then
+            if ask "Remove $rule with sudo?"; then
+                sudo rm -f -- "$rule"
+                eval "$reload_udev"
+            else
+                printf 'Kept %s; remove it with: sudo rm %s\n' "$rule" "$rule"
+            fi
+        else
+            rm -f -- "$f"
+            case $f in
+                */mime/packages/*) ! command -v update-mime-database >/dev/null || update-mime-database "${f%/packages/*}" ;;
+            esac
+        fi
+    done 3<"$manifest"
+    rm -f "$manifest"
+    rmdir "$(dirname "$manifest")" 2>/dev/null || true
+    echo "Uninstalled."
+}
+
+if [ "$action" = uninstall ]; then
+    uninstall
+    exit 0
+fi
+
+set -- "$bindir/nspire" "$bindir/nspired" "$mime" "$autostart"
+[ "$systemd" = no ] || set -- "$@" "$unit"
+for f; do
+    free "$f" || die "$f exists and is not the unchanged copy an earlier ./install put there; move it away first"
+done
+
+if [ -n "$bin_dir" ]; then
+    for b in nspire nspired; do
+        [ -x "$bin_dir/$b" ] || die "$bin_dir/$b is missing"
+    done
+else
+    command -v cargo >/dev/null || die "cargo not found: install Rust from https://rustup.rs or pass --bin-dir"
+    cargo build --release --locked -p nspire-cli -p nspired
+    target=$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
+    bin_dir=$target/release
+fi
+
+mkdir -p "$(dirname "$manifest")"
+: >>"$manifest"
+put 755 "$bin_dir/nspire" "$bindir/nspire"
+put 755 "$bin_dir/nspired" "$bindir/nspired"
+put 644 packaging/mime/nspire-driver.xml "$mime"
+if command -v update-mime-database >/dev/null; then
+    update-mime-database "$data/mime"
+else
+    echo "warning: update-mime-database (shared-mime-info) not found; file managers will sniff .tns files" >&2
+fi
+
+# Both on systemd: GNOME and KDE start the unit through graphical-session.target and skip the entry
+# (X-systemd-skip); Xfce, MATE, Cinnamon and LXQt never reach that target but run the entry.
+subst packaging/autostart/nspired.desktop "$autostart"
+if [ "$systemd" = yes ]; then
+    subst packaging/systemd/nspired.service "$unit"
+    # restart, not enable --now, so a re-run replaces a running daemon with the new binary.
+    if systemctl --user daemon-reload && systemctl --user enable nspired.service \
+        && systemctl --user restart nspired.service; then
+        echo "nspired runs now and starts at every login."
+    else
+        echo "warning: could not start nspired.service; run: systemctl --user enable --now nspired.service" >&2
+    fi
+else
+    echo "nspired starts at your next login (XDG autostart); to start it now: \"$bindir/nspired\" &"
+fi
+
+if [ "$udev" = yes ]; then
+    if cmp -s packaging/udev/70-ti-nspire.rules "$rule"; then
+        echo "The udev rule is already installed: $rule"
+    elif ask "Install the udev rule $rule with sudo, so you can open the calculator without root?"; then
+        sudo install -Dm644 packaging/udev/70-ti-nspire.rules "$rule"
+        eval "$reload_udev"
+        record "$rule"
+    else
+        echo "Skipped the udev rule. To install it later:"
+        echo "  sudo install -Dm644 $src/packaging/udev/70-ti-nspire.rules $rule && $reload_udev"
+    fi
+fi
+
+case ":$PATH:" in
+    *":$bindir:"*) ;;
+    *) echo "note: $bindir is not on PATH" ;;
+esac
+echo "Installed. ./install --uninstall removes it again."

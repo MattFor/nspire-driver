@@ -1,0 +1,230 @@
+//! `nspired`, the TI-Nspire daemon, and its client library.
+//!
+//! The daemon owns every connected calculator: it watches USB hotplug, opens each handheld once, mounts it so it
+//! shows up in the file manager, sends desktop notifications, serves other programs over a Unix socket and lends
+//! a handheld to TI's own software under Wine. See the crate README for the behaviour and the socket protocol.
+//!
+//! Programs that want "a calculator" call [`connect`]: it talks to the daemon when it runs, and otherwise opens
+//! the calculator over USB directly. Either way the result is a [`nspire_link::Calculator`].
+//!
+//! ```no_run
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! for d in nspired::list_devices()? {
+//!     println!("{} [{}] {:?}", d.name, d.port, d.state);
+//! }
+//! let mut calc = nspired::connect(&nspired::Selector::Any)?;
+//! println!("{} files in /", calc.list_dir("/")?.len());
+//! // Or a particular one: index, USB port, ID (or a unique start of it), name or mount folder name.
+//! let mut other = nspired::connect(&"usb:1-9".parse()?)?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! With the default `daemon` feature the crate also contains the daemon itself ([`daemon`]); clients that only
+//! need [`connect`], [`list_devices`], [`watch`] and [`Client`] depend on it with `default-features = false`.
+
+mod client;
+pub mod proto;
+mod select;
+
+#[cfg(feature = "daemon")]
+pub mod daemon;
+
+use std::path::{Path, PathBuf};
+
+pub use client::{Client, Watch, connect, connect_via, list_devices, list_devices_via, watch, watch_via};
+pub use proto::{DeviceEvent, DeviceState, DeviceSummary};
+pub use select::{ConnectError, Selector, select, state_error};
+
+/// File name of the IPC socket in the runtime directory.
+pub const SOCKET_NAME: &str = "nspired.sock";
+
+/// The per-user runtime directory: `$XDG_RUNTIME_DIR` if it is set to an absolute path, otherwise
+/// `/run/user/<uid>` if that exists.
+pub fn runtime_dir() -> Option<PathBuf> {
+	match std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
+		Some(d) if d.is_absolute() => Some(d),
+		_ => {
+			let d = PathBuf::from(format!("/run/user/{}", rustix::process::getuid().as_raw()));
+			d.is_dir().then_some(d)
+		}
+	}
+}
+
+/// Where the daemon listens: `<runtime dir>/nspired.sock`. `None` if there is no runtime directory or it is not
+/// private ([`check_private_dir`]): a socket there could belong to anyone.
+pub fn socket_path() -> Option<PathBuf> {
+	let dir = runtime_dir()?;
+	match check_private_dir(&dir) {
+		Ok(()) => Some(dir.join(SOCKET_NAME)),
+		Err(e) => {
+			log::warn!("not using nspired: {e}");
+			None
+		}
+	}
+}
+
+/// Refuse a directory other users could plant files in or read: it must be a real directory (not a symlink)
+/// owned by this user, with no permissions for group or others.
+pub fn check_private_dir(dir: &Path) -> std::io::Result<()> {
+	use std::os::unix::fs::MetadataExt;
+	let refuse = |why: String| {
+		std::io::Error::new(
+			std::io::ErrorKind::PermissionDenied,
+			format!("{}: {why}", dir.display()),
+		)
+	};
+	let meta = std::fs::symlink_metadata(dir)?;
+	let me = rustix::process::getuid().as_raw();
+	if !meta.is_dir() {
+		return Err(refuse("not a directory".into()));
+	}
+	if meta.uid() != me {
+		return Err(refuse(format!(
+			"owned by uid {}, not by this user (uid {me})",
+			meta.uid()
+		)));
+	}
+	if meta.mode() & 0o077 != 0 {
+		return Err(refuse(format!(
+			"mode {:04o} lets other users in; it must be private (chmod 700)",
+			meta.mode() & 0o7777
+		)));
+	}
+	Ok(())
+}
+
+/// Give `dir` mode 0700 if it is a real directory owned by this user and open to others; anything else (a
+/// symlink, another user's folder) is left for [`check_private_dir`] to refuse. Call it only on a folder whose
+/// parent passed [`check_private_dir`], so nobody else can swap it in between.
+pub fn tighten_own_dir(dir: &Path) -> std::io::Result<()> {
+	use std::os::unix::fs::{MetadataExt, PermissionsExt};
+	let meta = std::fs::symlink_metadata(dir)?;
+	if meta.is_dir() && meta.uid() == rustix::process::getuid().as_raw() && meta.mode() & 0o077 != 0 {
+		log::warn!(
+			"{}: tightening mode {:04o} to 0700",
+			dir.display(),
+			meta.mode() & 0o7777
+		);
+		std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+	}
+	Ok(())
+}
+
+/// A string from the calculator or the USB bus, safe to show: control characters (Unicode Cc) and invisible
+/// format characters (Cf: bidirectional overrides such as U+202E, zero-width characters, tags) removed, so a
+/// device name cannot inject terminal escape sequences into logs or disguise a folder name.
+pub fn clean_text(s: &str) -> String {
+	s.chars().filter(|&c| !c.is_control() && !is_format_char(c)).collect()
+}
+
+/// Unicode general category Cf (Unicode 15.1).
+fn is_format_char(c: char) -> bool {
+	const CF: [(u32, u32); 21] = [
+		(0x00AD, 0x00AD),
+		(0x0600, 0x0605),
+		(0x061C, 0x061C),
+		(0x06DD, 0x06DD),
+		(0x070F, 0x070F),
+		(0x0890, 0x0891),
+		(0x08E2, 0x08E2),
+		(0x180E, 0x180E),
+		(0x200B, 0x200F),
+		(0x202A, 0x202E),
+		(0x2060, 0x2064),
+		(0x2066, 0x206F),
+		(0xFEFF, 0xFEFF),
+		(0xFFF9, 0xFFFB),
+		(0x110BD, 0x110BD),
+		(0x110CD, 0x110CD),
+		(0x13430, 0x1343F),
+		(0x1BCA0, 0x1BCA3),
+		(0x1D173, 0x1D17A),
+		(0xE0001, 0xE0001),
+		(0xE0020, 0xE007F),
+	];
+	let c = u32::from(c);
+	CF.iter().any(|&(lo, hi)| (lo..=hi).contains(&c))
+}
+
+/// `usb:<bus>-<port chain>`, e.g. `usb:1-9` or `usb:3-1.4`: where a device is plugged in, stable across
+/// re-enumeration (unlike its address).
+pub fn port_name(bus: u8, port_chain: &[u8]) -> String {
+	let chain: Vec<String> = port_chain.iter().map(u8::to_string).collect();
+	format!("usb:{bus}-{}", chain.join("."))
+}
+
+/// What to tell a user whose calculator cannot be opened for lack of permission: a udev rule that gives the
+/// logged-in user access to TI-Nspire handhelds (vendor 0451, products e010-e03f), and how to apply it without
+/// rebooting.
+pub fn permission_fix(port: &str) -> String {
+	format!(
+		"No permission to open the TI-Nspire at {port}: a udev rule is missing. Install one and reload udev:\n  \
+		 echo 'SUBSYSTEM==\"usb\", ATTR{{idVendor}}==\"0451\", ATTR{{idProduct}}==\"e0[1-3][0-9a-f]\", \
+		 MODE=\"0660\", TAG+=\"uaccess\"' | sudo tee /etc/udev/rules.d/70-ti-nspire.rules\n  \
+		 sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=0451"
+	)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn device_text_is_cleaned() {
+		assert_eq!(clean_text("TI-Nspire CX II"), "TI-Nspire CX II");
+		assert_eq!(clean_text("a\u{1b}]52;c;Zm9v\u{7}b"), "a]52;c;Zm9vb");
+		assert_eq!(clean_text("x\u{202e}gpj.exe"), "xgpj.exe");
+		assert_eq!(clean_text("\u{feff}\u{200b}z\u{e0041}\u{ad}\n\t"), "z");
+		assert_eq!(clean_text("Zoë 計算機 ✓"), "Zoë 計算機 ✓");
+	}
+
+	#[test]
+	fn private_dirs() {
+		use std::os::unix::fs::PermissionsExt;
+		let d = std::env::temp_dir().join(format!("nspired-private-{}", std::process::id()));
+		std::fs::create_dir_all(&d).unwrap();
+		std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
+		check_private_dir(&d).unwrap();
+		std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o750)).unwrap();
+		let e = check_private_dir(&d).unwrap_err();
+		assert!(
+			e.to_string().contains("0750") && e.to_string().contains("chmod 700"),
+			"{e}"
+		);
+		let link = d.with_extension("link");
+		let _ = std::fs::remove_file(&link);
+		std::os::unix::fs::symlink(&d, &link).unwrap();
+		std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
+		assert!(
+			check_private_dir(&link)
+				.unwrap_err()
+				.to_string()
+				.contains("not a directory")
+		);
+		assert!(check_private_dir(Path::new("/")).is_err(), "owned by root");
+		// Our own folder left open by an older build is tightened; a symlink to it is not followed.
+		std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+		tighten_own_dir(&link).unwrap();
+		assert!(check_private_dir(&d).is_err());
+		tighten_own_dir(&d).unwrap();
+		check_private_dir(&d).unwrap();
+		tighten_own_dir(Path::new("/")).unwrap();
+		std::fs::remove_file(&link).unwrap();
+		std::fs::remove_dir(&d).unwrap();
+	}
+
+	#[test]
+	fn port_names() {
+		assert_eq!(port_name(1, &[9]), "usb:1-9");
+		assert_eq!(port_name(3, &[1, 4, 2]), "usb:3-1.4.2");
+	}
+
+	#[test]
+	fn fix_names_the_port_and_the_rule() {
+		let f = permission_fix("usb:1-9");
+		assert!(f.contains("usb:1-9"));
+		assert!(f.contains("ATTR{idVendor}==\"0451\""));
+		assert!(f.contains("udevadm trigger"));
+	}
+}
