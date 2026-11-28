@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use log::{debug, warn};
 use nusb::MaybeFuture;
 use nusb::descriptors::TransferType;
-use nusb::transfer::{Buffer, Bulk, Direction, In, Out, TransferError};
+use nusb::transfer::{Buffer, Bulk, BulkOrInterrupt, Direction, EndpointDirection, In, Out, TransferError};
 
 use crate::device::{Device, Options};
 use crate::model;
@@ -120,6 +120,8 @@ const IN_TRANSFERS: usize = 2;
 const IN_SIZE: usize = 4096;
 /// The handheld re-enumerates within 0.4-5.4 s of a port reset (§2.4).
 const REAPPEAR_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the kernel gets to hand back a cancelled transfer.
+const CANCEL_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// An opened calculator: interface 0 claimed, bulk endpoints found from the descriptors.
 pub struct UsbTransport {
@@ -137,6 +139,27 @@ struct Io {
 	ep_out: nusb::Endpoint<Bulk, Out>,
 	_interface: nusb::Interface,
 	_handle: nusb::Device,
+}
+
+impl Drop for Io {
+	// nusb releases interface 0 only when the last queued transfer is reaped; until then a reopen gets EBUSY.
+	fn drop(&mut self) {
+		let drained_in = drain(&mut self.ep_in);
+		if !(drain(&mut self.ep_out) && drained_in) {
+			warn!("a cancelled USB transfer did not return; interface 0 is released when it does");
+		}
+	}
+}
+
+/// Cancel every queued transfer on `ep` and wait until the kernel has handed them back; `false` if one did not.
+fn drain<T: BulkOrInterrupt, D: EndpointDirection>(ep: &mut nusb::Endpoint<T, D>) -> bool {
+	ep.cancel_all();
+	while ep.pending() > 0 {
+		if ep.wait_next_complete(CANCEL_TIMEOUT).is_none() {
+			return false;
+		}
+	}
+	true
 }
 
 impl std::fmt::Debug for UsbTransport {
@@ -283,15 +306,8 @@ impl UsbTransport {
 		let ep = &mut self.io()?.ep_out;
 		let status = match ep.wait_next_complete(timeout) {
 			Some(c) => c.status,
-			None => {
-				ep.cancel_all();
-				while ep.pending() > 0 {
-					if ep.wait_next_complete(Duration::from_secs(1)).is_none() {
-						return Err(TransportError::Io("cancelled OUT transfer did not return".into()));
-					}
-				}
-				return Err(TransportError::Timeout);
-			}
+			None if drain(ep) => return Err(TransportError::Timeout),
+			None => return Err(TransportError::Io("cancelled OUT transfer did not return".into())),
 		};
 		status.map_err(|e| self.transfer_err(e))
 	}

@@ -187,6 +187,8 @@ impl Transport for SimTransport {
 			self.usb.fail_resets.fetch_sub(1, Ordering::SeqCst);
 			return Err(TransportError::Io("simulated reset failure".into()));
 		}
+		// The real transport reopens the device and claims interface 0 before the port reset.
+		self.sim.open()?;
 		if self.usb.reenumerate_on_reset.load(Ordering::SeqCst) {
 			lock(&self.usb.hidden).push(self.id);
 			self.usb.poke();

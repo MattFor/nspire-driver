@@ -15,6 +15,14 @@ use nspire_wine::proto::Interface;
 
 use super::bus::BusTransport;
 
+/// Waits before retrying a reset of our own transport that found interface 0 busy (1.5 s in all).
+const BUSY_RETRY: [Duration; 4] = [
+	Duration::from_millis(100),
+	Duration::from_millis(200),
+	Duration::from_millis(400),
+	Duration::from_millis(800),
+];
+
 /// Shared between a handle's transport and the device manager, readable without the handle's lock.
 #[derive(Debug, Default)]
 pub struct LinkWatch {
@@ -106,6 +114,19 @@ impl Transport for WatchedTransport {
 		self.watch.resets.fetch_add(1, Ordering::SeqCst);
 		self.check(r)
 	}
+}
+
+/// Reset a transport the handle owns. The reset reopens the device, and the kernel can still hold interface 0 for
+/// the handle just closed, so `Busy` is retried for a moment; a program that keeps it still ends in `Busy`.
+fn reset_own(t: &mut WatchedTransport, label: &str) -> std::result::Result<(), TransportError> {
+	let mut r = t.reset();
+	for wait in BUSY_RETRY {
+		let Err(TransportError::Busy(e)) = &r else { break };
+		debug!("{label}: {e}; retrying the reset in {wait:?}");
+		std::thread::sleep(wait);
+		r = t.reset();
+	}
+	r
 }
 
 enum Slot {
@@ -252,7 +273,7 @@ impl DeviceHandle {
 		match std::mem::replace(&mut *g, Slot::Leased { cancel }) {
 			Slot::Ready(dev) => {
 				let mut t = dev.into_transport();
-				if let Err(e) = t.reset() {
+				if let Err(e) = reset_own(&mut t, &self.label) {
 					warn!("{}: could not hand the calculator to the Wine bridge: {e}", self.label);
 					*g = Slot::Closed;
 					self.lost();
@@ -284,8 +305,7 @@ impl DeviceHandle {
 			*g = Slot::Closed;
 			return;
 		}
-		let back = t
-			.reset()
+		let back = reset_own(&mut t, &self.label)
 			.map_err(Error::from)
 			.and_then(|()| Device::connect_with(t, self.options.clone()));
 		match back {

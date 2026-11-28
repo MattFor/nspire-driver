@@ -265,6 +265,10 @@ keeps device ownership:
   ADDR request waits for TI's first `ReadPipe` to retrieve it.
   TI answers it, sends its "Force Release" (NNSE ADDR `01`), the handheld asks again, and the handshake
   completes in about 0.25 s. A lease without the reset (relying on Force Release alone) was not tried.
+- **Reset, then reconnect.** When the lease ends the daemon resets the device and reconnects its own link.
+  `UsbTransport` waits for its cancelled IN transfers before closing, since nusb releases interface 0 only
+  when they are reaped, and the daemon retries a reset that still finds interface 0 busy for up to 1.5 s
+  before it treats the calculator as gone (the same at lease start).
 - **Bytes pass through.** `READ` = one bulk IN transfer; its data goes to TI unchanged, including the
   handheld's `00` pad after IN frames that are a multiple of 64 bytes (TI's connector expects it; seen:
   513- and 1025-byte transfers). `WRITE` = one bulk OUT transfer. `SHORT_PACKET_TERMINATE` is the one

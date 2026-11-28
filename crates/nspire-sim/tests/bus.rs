@@ -93,6 +93,9 @@ fn open_refusals_and_open_without_reset() {
 	sim.set_open_refusal(Some(OpenRefusal::Busy));
 	assert!(matches!(bus.open(id), Err(TransportError::Busy(_))));
 	sim.set_open_refusal(None);
+	sim.set_busy_opens(2);
+	assert!(matches!(bus.open(id), Err(TransportError::Busy(_))));
+	assert!(matches!(bus.open(id), Err(TransportError::Busy(_))));
 	let mut h = Host::new(bus.open(id).expect("open"));
 	h.handshake().expect("handshake");
 	let mut quiet = Host::new(bus.open_without_reset(id).expect("open"));

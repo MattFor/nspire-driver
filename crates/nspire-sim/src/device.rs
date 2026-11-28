@@ -205,6 +205,7 @@ pub(crate) struct Device {
 	auto_off: Option<Duration>,
 	auto_zlp: bool,
 	open_refusal: Option<OpenRefusal>,
+	busy_opens: u32,
 }
 
 /// Device latencies (§2.7): ACK, typical response, delete/rmdir.
@@ -265,6 +266,7 @@ impl Device {
 			auto_off: None,
 			auto_zlp: true,
 			open_refusal: None,
+			busy_opens: 0,
 		}
 	}
 
@@ -797,6 +799,10 @@ impl SimCalculator {
 			Some(OpenRefusal::Busy) => return Err(TransportError::Busy("held by another process".into())),
 			None => {}
 		}
+		if d.busy_opens > 0 {
+			d.busy_opens -= 1;
+			return Err(TransportError::Busy("interface is busy".into()));
+		}
 		if let Link::Nnse(n) = &mut d.link {
 			n.go_stale();
 		}
@@ -817,6 +823,12 @@ impl SimCalculator {
 	/// without a udev rule or held by another process; `None` allows opening again.
 	pub fn set_open_refusal(&self, refusal: Option<OpenRefusal>) {
 		self.lock().open_refusal = refusal;
+	}
+
+	/// Make the next `count` opens fail with `Busy`, as a claim does while the kernel still holds interface 0
+	/// for a handle that was just closed.
+	pub fn set_busy_opens(&self, count: u32) {
+		self.lock().busy_opens = count;
 	}
 
 	/// `true` (default, the [`Transport`] contract): every write is a complete transfer, as if the transport

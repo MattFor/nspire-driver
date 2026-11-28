@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use common::{Harness, WAIT};
 use nspire_link::{Calculator, Device, Error, Family, Options, Transport, TransportError};
-use nspire_sim::Model;
+use nspire_sim::{Model, OpenRefusal};
 use nspire_wine::proto::{self, Header, Interface, Op, ProtoError, policy, status};
 use nspired::daemon::default_interface;
 use nspired::{DeviceState, Selector};
@@ -283,4 +283,59 @@ fn a_failed_lease_start_or_end_reopens_the_calculator() {
 	assert!(wait_ok(|| h.usb.opens() > opens), "reopened after the lease");
 	h.ready(id);
 	assert!(wait_ok(|| ipc.info().is_ok()));
+}
+
+#[test]
+fn a_busy_interface_when_handing_over_is_retried() {
+	let h = bridge_harness();
+	let (port, token) = token(&h);
+	let (sim, id) = h.attach(Model::NspireCx2TCas);
+	h.ready(id);
+	let opens = h.usb.opens();
+	// The kernel still holds interface 0 for the handle just closed: the claim before the reset fails twice.
+	sim.set_busy_opens(2);
+	let (_l, _) = lease(port, &token);
+	h.wait("leased", |d| d.iter().any(|d| d.state == DeviceState::Leased));
+	assert_eq!(h.usb.opens(), opens, "not reopened");
+}
+
+#[test]
+fn a_reconnect_that_succeeds_on_a_retry_is_silent() {
+	let h = bridge_harness();
+	let (port, token) = token(&h);
+	let (sim, id) = h.attach(Model::NspireCx2TCas);
+	h.ready(id);
+	let (mut w, r, _) = hello(port, &token, Op::Watch);
+	assert_eq!(r.op, Op::Attached);
+	let mut ipc = nspired::Client::open(&h.socket(), &Selector::Any).unwrap();
+	let (opens, notes, mounts) = (h.usb.opens(), h.notes.all().len(), h.mounter.log());
+	let (l, _) = lease(port, &token);
+	h.wait("leased", |d| d.iter().any(|d| d.state == DeviceState::Leased));
+	// TI's software closes, and the reconnect finds interface 0 still busy twice.
+	sim.set_busy_opens(2);
+	drop(l);
+	assert!(wait_ok(|| ipc.info().is_ok()));
+	assert_eq!(h.notes.all().len(), notes, "{:?}", h.notes.summaries());
+	assert_eq!(h.mounter.log(), mounts, "neither unmounted nor mounted again");
+	w.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+	assert!(proto::read_frame(&mut w).is_err(), "the bridge watcher saw no change");
+	assert_eq!(h.usb.opens(), opens, "not reopened");
+}
+
+#[test]
+fn a_lasting_busy_after_a_lease_still_ends_in_busy() {
+	let h = bridge_harness();
+	let (port, token) = token(&h);
+	let (sim, id) = h.attach(Model::NspireCx2TCas);
+	h.ready(id);
+	let (l, _) = lease(port, &token);
+	h.wait("leased", |d| d.iter().any(|d| d.state == DeviceState::Leased));
+	// Another program takes the calculator the moment the lease lets go of it.
+	sim.set_open_refusal(Some(OpenRefusal::Busy));
+	drop(l);
+	let devs = h.wait("busy", |d| d.iter().any(|d| d.state == DeviceState::Busy));
+	assert!(devs[0].message.as_deref().unwrap().contains("take over"));
+	h.notes.wait_for("in use by another program");
+	sim.set_open_refusal(None);
+	h.ready(id);
 }
