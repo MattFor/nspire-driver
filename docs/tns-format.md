@@ -14,6 +14,7 @@ Every fact carries a marker:
 | **[inferred]**   | our reading of the evidence; treat it as a hypothesis                                                                                                            |
 | **[HW-pending]** | must still be checked on a handheld                                                                                                                              |
 | **[HW]**         | verified on a CX II-T CAS with OS 6.4.0.74 ([§8.7](#87-hardware-results))                                                                                        |
+| **[TI]**         | seen in documents saved by TI-Nspire CX CAS Student Software 6.3.0.119 on 2026-11-28, built one change at a time and compared (the observed corpus, below)       |
 
 Sample corpus (2026-11-17), 20 distinct documents: 10 from `~/documents/ti-nspire-cx` (TI's PyLib modules,
 MyLib libraries, the Stopwatch widget, _Getting Started_ and _Getting Started Python_; the folder holds 8 more
@@ -21,6 +22,11 @@ byte-identical copies) and 10 read from a TI-Nspire CX II CAS on OS 6.4.0.74 (`P
 in `/Tools`, `/Guides`). They were written by TI desktop software 3.6 to 6.0.3 and by handhelds on OS 3.2 to
 5.3.2, plus older files without a version stamp; Luna 2.1 output built locally was used for comparison. All
 80 entries decode, and every one (53 of them method 13 XML) matches the CRC-32 in the container.
+
+Observed corpus (2026-11-28, **[TI]**): documents built in TI-Nspire CX CAS Student Software 6.3.0.119 under
+Wine, one feature or option per document or page, saved by TI and decoded (Nspire Desktop's
+`_study/corpus-observed/`, not in any repository). Facts from it are in §6.2 (Finance Solver), §6.3 (page
+layouts), §7.1 (Notes) and §7.3 (Python).
 
 Hex is `0x1234` in prose and space-separated bytes in dumps. All multi-byte integers are **little-endian**
 (ZIP convention), including the counter in the cipher.
@@ -490,6 +496,22 @@ Each variable is `<e t="T" f="F" c="0"><n>name</n><p>params</p><v>value</v></e>`
 **[inferred]**. Type numbers 1, 3, 5, 6 match hackspire **[src: hackspire Document_management]**. Program
 lines are separated by CR + `:` (`&#13;:` in XML) **[files]**.
 
+Finance Solver (Calculator, `Finance ▸ Finance Solver...`) **[TI]**: every calculation stores eight numbers in
+the problem's `sym`, in name order, all `t="3" f="0" c="0"`: `tvm.cpy`, `tvm.fv`, `tvm.i`, `tvm.n`, `tvm.pmt`,
+`tvm.pmtat`, `tvm.ppy`, `tvm.pv`. Values keep the form they had in the dialog: typed numbers as typed (`60`,
+`5`, `20000`), untouched defaults `0.`, spin fields `1`, the solved value at full precision with U+2212
+(`−1056.5636905448`); `tvm.pmtat` is `0` for `END` (`BEGIN` was not saved). Example: N 60, I(%) 5, PV 20000,
+solved for Pmt:
+
+```xml
+<sym><e t="3" f="0" c="0"><n>tvm.cpy</n><v>1</v></e><e t="3" f="0" c="0"><n>tvm.fv</n><v>0.</v></e>
+<e t="3" f="0" c="0"><n>tvm.i</n><v>5</v></e><e t="3" f="0" c="0"><n>tvm.n</n><v>60</v></e>
+<e t="3" f="0" c="0"><n>tvm.pmt</n><v>−1056.5636905448</v></e><e t="3" f="0" c="0"><n>tvm.pmtat</n><v>0</v></e>
+<e t="3" f="0" c="0"><n>tvm.ppy</n><v>1</v></e><e t="3" f="0" c="0"><n>tvm.pv</n><v>20000</v></e></sym>
+```
+
+(line breaks added; TI writes the elements without whitespace).
+
 ### 6.3 Pages (`card`)
 
 ```xml
@@ -502,7 +524,32 @@ lines are separated by CR + `:` (`&#13;:` in XML) **[files]**.
 
 `clay` is the page layout: 0 = one pane (one `wdgt`), 2 = split page with two `wdgt` children **[files]**.
 `h1 h2 w1 w2` are pane proportions in 1/10000 (`10000` = full; a split page had `h1=5921 w1=9500`)
-**[inferred]**. Other layout numbers exist in the handheld UI (four splits) but were not seen.
+**[inferred]**.
+
+All eight layouts of the desktop's Edit ▸ Page Layout ▸ Select Layout, saved by TI 6.3 with default sizes
+**[TI]** (picture N of that menu is `clay` N − 1; the page's existing application stayed in the top or left
+pane and its `wdgt` came first; the order of the other children was not determined):
+
+| `clay` | Panes                                   | `h1`  | `h2`  | `w1`  | `w2`  |
+| ------ | --------------------------------------- | ----- | ----- | ----- | ----- |
+| 0      | one                                     | 10000 | 10000 | 10000 | 10000 |
+| 1      | two side by side                        | 10000 | 10000 | 5000  | 5000  |
+| 2      | two one above the other                 | 5000  | 5000  | 10000 | 10000 |
+| 3      | wide pane on top, two below             | 5000  | 5000  | 10000 | 5000  |
+| 4      | two on top, wide pane below             | 5000  | 5000  | 5000  | 10000 |
+| 5      | tall pane on the right, two on the left | 5000  | 10000 | 5000  | 5000  |
+| 6      | tall pane on the left, two on the right | 10000 | 5000  | 5000  | 5000  |
+| 7      | four                                    | 5000  | 5000  | 5000  | 5000  |
+
+Reading **[inferred]**: for the row layouts (2, 3, 4) `h1`/`h2` are the row heights and `w1`/`w2` the width of
+the first pane in each row; for the column layouts (1, 5, 6) `w1`/`w2` are the column widths and `h1`/`h2` the
+height of the first pane in each column. Swap Application exchanges two `wdgt` elements and keeps the attributes;
+Group (Ctrl+4) moves the next page's application into the current page as the second pane with `clay="1"`;
+Ungroup (Ctrl+6) and Delete Application leave one-pane pages with `clay="0"` and full sizes **[TI]**. A
+two-pane page whose divider was dragged to about a third was saved as `clay="1" h1="9500" h2="9500" w1="3531"
+w2="3531"` **[TI]**. It mirrors the corpus page with `h1=5921 w1=9500`: the dragged dimension holds the
+divider's position, the other one 9500 **[inferred]**; how `h1 h2 w1 w2` encode moved dividers in general is
+open.
 
 ### 6.4 Widget envelope
 
@@ -573,6 +620,128 @@ r2dtotree structure **[files]**:
 - The minimal form, with no `version` attribute, no `formatManager` and no run attributes, is used by a
   `0500` document on the test calculator **[files]**.
 
+**Math boxes [TI].** A math box is a `0el` node with `flags="8"` inside a `1rtline`, between two `1word` leaves
+(empty ones when the box stands alone). It holds the `mbox` element, then the input and the shown result as two
+`0el` children:
+
+```xml
+<node name="0el" flags="8" id0="1">
+  <mbox>
+    <attr iomode="1" digits="0" angle="0" symbol="1" wrap="true" warn="true" comp="2" active="true" id0="3"/>
+    <out><full>5</full><warn>{}</warn><err>0</err></out>
+  </mbox>
+  <node name="0el" id0="2"><leaf name="0text" np="1" id0="2" pp0="3">2+3</leaf></node>
+  <node name="0el" id0="3"><leaf name="0text" readonly="1" np="1" id0="3" pp0="1">5</leaf></node>
+</node>
+```
+
+- `out/full` is the result at full precision (`0.33333333333333` for `1/3`), the `readonly="1"` leaf the result as
+  displayed with the document's digits (`0.333333`). `out/warn` is `{}` and `out/err` `0` when all went well;
+  `1/0` gives `undef` in both, not an error.
+- `comp`: `1` for a box never evaluated (then `out` is only `<err>0</err>`, there is no result node, and
+  `attr id0` is `2147483647`), `2` after Enter, `3` after Ctrl+Enter (approximate). In an evaluated box `attr id0`
+  is the `formatEntry` of the result run.
+- Enter in a box evaluates it and then starts a new paragraph holding a new, empty math box with the caret in it.
+- Actions ▸ Deactivate All sets `active="false"` on every box and keeps `out` and the result node; such boxes are
+  drawn on a grey background.
+- Runs inside boxes use their own `formatEntry`s: font `TI-Nspire` (text uses `TI-Nspire Sans`), input
+  `tc="254"`, result `tc="32769"`, variable names `fst="2"` (italic).
+
+`attr` holds the Math Box Attributes dialog, one box per setting changed from the default **[TI]**:
+
+| Attribute | Dialog control                    | Values                                                                                                                         |
+| --------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `iomode`  | Input & Output                    | `1` Show Input & Output (default), `2` Hide Input, `3` Hide Output, `4` No Calculation (box left at `comp="1"`)                |
+| `symbol`  | Insert Symbol                     | `1` ▸ (default), `2` =, `3` ≠, `4` ≈, `5` ≅, `6` ⇒; `None`, first in the list, was not saved                                   |
+| `digits`  | Display Digits                    | the list position: `0` Auto (default), `1` Float, `2` Float 1 … `13` Float 12, `14` Fix 0 … `26` Fix 12 (seen 0, 1, 2, 14, 16) |
+| `angle`   | Angle                             | `0` Auto (default), `1` Radian, `2` Degree, `3` Gradian                                                                        |
+| `wrap`    | Wrap expressions                  | `true` (default), `false`                                                                                                      |
+| `warn`    | Show warning indicator            | `true` (default), `false`                                                                                                      |
+| `comp`    | (evaluation state, see above)     | `1`, `2`, `3`                                                                                                                  |
+| `active`  | (Actions ▸ Deactivate / Activate) | `true`, `false`                                                                                                                |
+
+**Images [TI]** (Insert ▸ Image..., file dialog `Insert image`): an inline leaf in the paragraph,
+
+```xml
+<leaf name="1widgetNode" widgetType="1" id0="0" isSelected="0" baseWidth="64" baseHeight="48">
+  <wdgt type="Image"><path>C:\users\…\TI-Nspire CX CAS Student Software\</path>
+    <name>6E6C63FFB1B50C743B44B704AB866D85.BMP</name><width>64</width><height>48</height>
+    <crop x="0" y="0" w="64" h="48"/><scfactorw>1.000000</scfactorw><scfactorh>1.000000</scfactorh>
+    <ratiox>0.170492</ratiox><ratioy>0.018868</ratioy><ratiow>0.209836</ratiow><ratioh>0.226415</ratioh>
+    <transp>0</transp><appstate>-1</appstate><ispinned>0</ispinned><bg>0</bg><alias></alias></wdgt></leaf>
+```
+
+for a 64 × 48 PNG placed after the text `image: `: the attachment is a 6210-byte RGB565 BMP (§7.12) at the
+image's own size; `baseWidth`/`baseHeight` and `width`/`height` are that size. `ratiow` and `ratioh` equal
+64/305 and 48/212 and `ratiox`/`ratioy` 52/305 and 4/212: size and position against a 305 × 212 area
+**[inferred]**. A selected image is saved with `isSelected="1"` and an empty `<cursorWidget/>` after its
+`wdgt` **[TI]**. A resized image was not obtained (open question).
+
+**Chem box [TI]** (Insert ▸ Chem Box, Ctrl+E): a `0el` with `flags="32"` and no `mbox`, holding one `0el` with
+the text. Typing `H2O+O2` stores `H₂O + O₂`: digits as Unicode subscripts, spaces around `+`:
+
+```xml
+<node name="0el" flags="32" id0="1"><node name="0el" id0="1"><leaf name="0text" np="1" id0="1" pp0="8">H₂O + O₂</leaf></node></node>
+```
+
+**Q&A page [TI]** (Templates ▸ Q&A): the widget holds `np:fmqatq` (the question) and `np:fmqata qah="0"` (the
+answer), each an escaped r2dtotree, and no `np:fmtxt`. Templates ▸ Hide Answer (Q&A) sets `qah="1"` and keeps the
+answer text.
+
+**Proof page [TI]** (Templates ▸ Proof): `np:fmprfs` (the Statements column) and `np:fmprfr` (the Reasons
+column), each an escaped r2dtotree, and no `np:fmtxt`.
+
+**Comment [TI]** (Insert ▸ Comment ▸ Teacher): plain text runs in the paragraph, `[Teacher: ` and `] ` in a
+formatEntry with `fst="1"` (bold) around the typed text in the default entry:
+
+```xml
+<leaf name="1word" np="1" id0="0" pp0="7">before </leaf><leaf name="1word" np="1" id0="1" pp0="10">[Teacher: </leaf>
+<leaf name="1word" np="1" id0="0" pp0="8">teacher </leaf><leaf name="1word" np="1" id0="0" pp0="5">note </leaf>
+<leaf name="1word" np="1" id0="1" pp0="2">] </leaf>
+```
+
+**Shape [TI]** (Insert ▸ Shape ▸ Angle): a leaf of its own between empty `1word` leaves,
+`<leaf name="1angle" np="1" id0="0" pp0="0" ef="0"/>`, drawn as an angle sign; the other shapes were not saved.
+
+**Text formats [TI].** One formatEntry per distinct combination, referenced by `idK`; entry 0 is the default
+(`tc="1"`, `fc="268435199"`, `fs="11"`, `fn0="TI-Nspire Sans"`).
+
+- `fst`: bold 1, italic 2, both 3. `feun`, `fest`, `fesub`, `fesup` are `1` when set; setting subscript clears
+  superscript.
+- `fs` is the point size from the size list (`7`, `9`, `10`, `11`, `12`, `16`, `24`); A+ and A− step through that
+  list (`9` → `10` → `9`).
+- `fc` (fill colour, chosen in the format bar's palette) for the 15 palette cells in reading order, with the names
+  of Edit ▸ Color ▸ Text Color (same order), `None` being `268435199`:
+
+| Cell | Name        | `fc`       | hex        | Cell | Name        | `fc`       | hex        |
+| ---- | ----------- | ---------- | ---------- | ---- | ----------- | ---------- | ---------- |
+| 1    | Navy        | `384`      | `0x000180` | 9    | Yellow      | `16776704` | `0xFFFF00` |
+| 2    | Blue        | `511`      | `0x0001FF` | 10   | White       | `16776959` | `0xFFFEFF` |
+| 3    | Brown       | `10040320` | `0x993300` | 11   | Light Gray  | `14737888` | `0xE0E0E0` |
+| 4    | Red         | `16711936` | `0xFF0100` | 12   | Medium Gray | `12632512` | `0xC0C1C0` |
+| 5    | Magenta     | `16712191` | `0xFF01FF` | 13   | Gray        | `8948104`  | `0x888988` |
+| 6    | Green       | `33024`    | `0x008100` | 14   | Dark Gray   | `5592661`  | `0x555655` |
+| 7    | Dodger Blue | `2003455`  | `0x1E91FF` | 15   | Black       | `256`      | `0x000100` |
+| 8    | Orange      | `16751155` | `0xFF9933` |      |             |            |            |
+
+- `tc` (text colour, chosen in the format bar's palette) for the same cells; Black (`1`) is entry 0's value,
+  so text set to Black uses entry 0:
+
+| Cell | Name        | `tc`       | hex        | Cell | Name        | `tc`       | hex        |
+| ---- | ----------- | ---------- | ---------- | ---- | ----------- | ---------- | ---------- |
+| 1    | Navy        | `129`      | `0x000081` | 9    | Yellow      | `16776961` | `0xFFFF01` |
+| 2    | Blue        | `254`      | `0x0000FE` | 10   | White       | `16777214` | `0xFFFFFE` |
+| 3    | Brown       | `10040065` | `0x993201` | 11   | Light Gray  | `14737633` | `0xE0E0E1` |
+| 4    | Red         | `16711681` | `0xFF0001` | 12   | Medium Gray | `12632257` | `0xC0C0C1` |
+| 5    | Magenta     | `16711934` | `0xFF00FE` | 13   | Gray        | `8947849`  | `0x888889` |
+| 6    | Green       | `32769`    | `0x008001` | 14   | Dark Gray   | `5592406`  | `0x555556` |
+| 7    | Dodger Blue | `2003198`  | `0x1E90FE` | 15   | Black       | `1`        | `0x000001` |
+| 8    | Orange      | `16750900` | `0xFF9934` |      |             |            |            |
+
+Both tables are close to the colours' 0xRRGGBB values with the lowest bit of green (`fc`) or of blue (`tc`)
+flipped, but Brown, Orange and Yellow do not follow one rule **[inferred]**; use the tables. Math boxes use
+`tc` `254` (Blue) for the input and `32769` (Green) for the result.
+
 ### 7.2 Calculator (`TI.Scratchpad`)
 
 Children **[files]**: `sp:mFlags`, `sp:value`, `sp:auth` (current entry line, r2dtotree), then one `sp:erow`
@@ -607,6 +776,13 @@ Editor page **[files]**:
   `dirf + 10000000` may be a caret position **[inferred]**. TI desktop documents use `dirf` 0, sometimes with
   an identical `.pyt` beside the `.py` **[files]**. Luna writes `dirf` −10000000 with only a `.py`, and that
   opens **[src: Luna]**. A previewer should show the `.pyt` when `dirf < 0` and it exists, else the `.py`.
+- TI 6.3 **[TI]**: a program never edited (a new Blank Program) is saved as `py:dirf` 0 with no entry at all; a
+  program with unsaved edits as `py:dirf` `-10000000` and only `name.pyt` (the editor text); after Check Syntax &
+  Save (Ctrl+B) as `py:dirf` 0 and only `name.py`. The text of each New-dialog type is in Nspire Desktop's
+  `docs/ui-reference.md` §12.11.
+- Snippet fields (the grey placeholders the editor's menus insert) are stored in the source as Private Use Area
+  characters, one per empty field, e.g. the Plotting type's `plt.window(U+E046,U+E047,U+E044,U+E045)` for
+  `xmin, xmax, ymin, ymax` **[TI]**; readers and writers must keep them.
 - Python file names: the part before `.py` must be a valid Python identifier, at most 237 characters
   **[src: Legimet in Luna PR #22]**.
 - Shell page: `<pysh:data><pysh:name>Python Shell</pysh:name></pysh:data><pysh:mFlags>0</pysh:mFlags><pysh:value>11</pysh:value>`;
@@ -966,13 +1142,16 @@ A §8.2 document built by the probe writer before `cardIntendedData` was added (
 1. ~~Header key in the product~~: decided, `nspire-tns` embeds it ([§3.7](#37-legal-notes)).
 2. The open items of [§8.7](#87-hardware-results) (PyLib import, `py:dirf`, CRC checking).
 3. PyLib import rule: `.tns` name vs `.py` name; whether an editor page is required in a module.
-4. Meaning of `py:dirf`, `.pyt`, `mFlags` 1024, the `value` constants, Lua `version` (512 vs 34013703).
+4. Meaning of `mFlags` 1024, the `value` constants, Lua `version` (512 vs 34013703); `py:dirf` other than 0 and
+   −10000000 (§7.3 has what TI 6.3 writes).
 5. Where the password of a protected document is stored, so the previewer can detect it. No protected
    sample exists in the corpus.
 6. Which OS version first accepts each document version (`0600`, `0601`, `0700`, `0900`, `0901`, `0905`).
 7. Mapping of TI Private Use Area characters in math text, and the 2D math layout rules.
 8. Graphs & Geometry and Data & Statistics object models (needed only for a richer preview).
 9. `imgsize` in Document.xml and the BMP naming rule (does the handheld care if the name is arbitrary?).
+10. How `h1 h2 w1 w2` encode moved dividers in general (one two-pane case is in §6.3), and which fields a resized
+    Notes image changes (§7.1).
 
 ## 13. Sources and licences
 
