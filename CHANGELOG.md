@@ -12,6 +12,8 @@
 
 ### Changed
 
+- Keys go 250 ms apart, as TI's software sends them, from every program and daemon client together. A transfer
+  that ends in a dialog takes 250 ms longer, because the key that closes the dialog is paced too.
 - `nspired` listens on `$XDG_RUNTIME_DIR/nspired/nspired.sock`, in a folder of its own that a Flatpak app can be
   given access to.
 
@@ -27,3 +29,4 @@
   too low or the image does not suit it.
 - A CM, CX II or CX II-T whose product ID is unknown is identified by its device type, as TI's software does.
 - A screenshot of a mostly white screen no longer loses a frame after a stray padding byte on the link.
+- A quick burst of keys no longer makes a CX II-T leave USB and restart.
