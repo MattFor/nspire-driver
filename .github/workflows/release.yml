@@ -148,7 +148,7 @@ jobs:
   # First release: crates.io takes a crate's first upload only with an API token. Create one (scope publish-new,
   # crates nspire*, expiry one day) and store it as the secret CARGO_REGISTRY_TOKEN of the `release` environment;
   # while it is set this job uses it instead of trusted publishing. crates.io accepts 5 new crates in a burst, then
-  # one every 10 minutes, so the job stops after 5 new crates: re-run it about 20 minutes later for the rest
+  # one every 10 minutes, so the job stops after 5 new crates: re-run it 30 minutes later for the other 3
   # (versions already on crates.io are skipped). Then add the trusted publisher to every crate, turn on "Trusted
   # Publishing Only", delete the secret and revoke the token.
   crates:
@@ -181,7 +181,7 @@ jobs:
             fi
             if [ -z "$index" ]; then
               if [ "$new" -eq 5 ]; then
-                echo "::error::crates.io takes 5 new crates per burst: re-run this job in 20 minutes to publish $crate and the rest"
+                echo "::error::crates.io takes 5 new crates per burst, then 1 every 10 minutes: re-run this job in 30 minutes to publish $crate and the rest"
                 exit 1
               fi
               new=$((new + 1))
