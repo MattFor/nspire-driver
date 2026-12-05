@@ -36,8 +36,9 @@ pub use client::{Client, Watch, connect, connect_via, list_devices, list_devices
 pub use proto::{DeviceEvent, DeviceState, DeviceSummary};
 pub use select::{ConnectError, Selector, select, state_error};
 
-/// File name of the IPC socket in the runtime directory.
-pub const SOCKET_NAME: &str = "nspired.sock";
+/// The IPC socket, relative to the runtime directory. Its folder is private (0700) and also holds the Wine
+/// bridge token, so a Flatpak reaches a host daemon with `--filesystem=xdg-run/nspired`.
+pub const SOCKET_FILE: &str = "nspired/nspired.sock";
 
 /// The per-user runtime directory: `$XDG_RUNTIME_DIR` if it is set to an absolute path, otherwise
 /// `/run/user/<uid>` if that exists.
@@ -51,16 +52,27 @@ pub fn runtime_dir() -> Option<PathBuf> {
 	}
 }
 
-/// Where the daemon listens: `<runtime dir>/nspired.sock`. `None` if there is no runtime directory or it is not
-/// private ([`check_private_dir`]): a socket there could belong to anyone.
+/// Where the daemon listens: `<runtime dir>/nspired/nspired.sock` ([`SOCKET_FILE`]). `None` if there is no runtime
+/// directory, or it or the socket's folder is not private ([`check_private_dir`]): a socket there could belong to
+/// anyone.
 pub fn socket_path() -> Option<PathBuf> {
-	let dir = runtime_dir()?;
-	match check_private_dir(&dir) {
-		Ok(()) => Some(dir.join(SOCKET_NAME)),
+	match socket_in(&runtime_dir()?) {
+		Ok(socket) => Some(socket),
 		Err(e) => {
 			log::warn!("not using nspired: {e}");
 			None
 		}
+	}
+}
+
+/// The socket below `runtime`, once both folders pass [`check_private_dir`]. A missing socket folder passes: no
+/// daemon runs, and connecting then fails as for a missing socket.
+fn socket_in(runtime: &Path) -> std::io::Result<PathBuf> {
+	check_private_dir(runtime)?;
+	let socket = runtime.join(SOCKET_FILE);
+	match socket.parent().map(check_private_dir) {
+		Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+		_ => Ok(socket),
 	}
 }
 
@@ -212,6 +224,25 @@ mod tests {
 		tighten_own_dir(Path::new("/")).unwrap();
 		std::fs::remove_file(&link).unwrap();
 		std::fs::remove_dir(&d).unwrap();
+	}
+
+	#[test]
+	fn socket_folder_must_be_private() {
+		use std::os::unix::fs::PermissionsExt;
+		let d = std::env::temp_dir().join(format!("nspired-socket-{}", std::process::id()));
+		std::fs::create_dir_all(&d).unwrap();
+		std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
+		// No daemon has run yet: the path is still given.
+		assert_eq!(socket_in(&d).unwrap(), d.join("nspired/nspired.sock"));
+		let folder = d.join("nspired");
+		std::fs::create_dir(&folder).unwrap();
+		std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+		assert!(socket_in(&d).unwrap_err().to_string().contains("0755"));
+		std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+		assert_eq!(socket_in(&d).unwrap(), folder.join("nspired.sock"));
+		std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o750)).unwrap();
+		assert!(socket_in(&d).is_err());
+		std::fs::remove_dir_all(&d).unwrap();
 	}
 
 	#[test]

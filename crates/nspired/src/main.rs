@@ -18,7 +18,7 @@ Usage: nspired [--mount-dir DIR] [--wine-bridge]
 Runs the TI-Nspire daemon in the foreground: calculators plugged in over USB are opened, mounted in
 DIR/<calculator name> where file managers list them as devices (default $XDG_RUNTIME_DIR/nspire with
 gvfs installed, else ~/nspire), announced with a desktop notification and served to other programs on
-$XDG_RUNTIME_DIR/nspired.sock.
+$XDG_RUNTIME_DIR/nspired/nspired.sock.
 
   --mount-dir DIR   mount calculators below DIR
   --wine-bridge     let TI's software under Wine use a calculator (on by default once wine-setup ran)

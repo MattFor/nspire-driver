@@ -188,7 +188,7 @@ fn eject_from_the_file_manager_is_respected() {
 	});
 	assert!(!m.exists());
 	// Still usable over IPC, and mounted again when plugged in again.
-	let mut c = nspired::Client::open(&f.dir.path().join(nspired::SOCKET_NAME), &nspired::Selector::Any).unwrap();
+	let mut c = nspired::Client::open(&f.dir.path().join(nspired::SOCKET_FILE), &nspired::Selector::Any).unwrap();
 	assert!(nspire_link::Calculator::info(&mut c).is_ok());
 	sim.unplug();
 	f.wait(|d| d.is_empty());

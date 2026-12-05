@@ -67,7 +67,8 @@ KDE's Dolphin lists devices through Solid, which shows neither kind, so there th
 
 ## Socket protocol
 
-`$XDG_RUNTIME_DIR/nspired.sock`, mode 0600; peers with another UID are refused (`SO_PEERCRED`). A frame is a
+`$XDG_RUNTIME_DIR/nspired/nspired.sock`, mode 0600, in a folder of mode 0700; peers with another UID are refused
+(`SO_PEERCRED`). A Flatpak app reaches a host daemon with `--filesystem=xdg-run/nspired`. A frame is a
 4-byte big-endian length and a UTF-8 JSON object (at most 1 MiB); an object with `"payload": n` is followed by n
 raw bytes (at most 256 MiB).
 

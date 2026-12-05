@@ -69,8 +69,8 @@ and 16-bit colour), OS extension and quirks, and every crate's test suite runs a
   mechanism by testing (e.g. `x-gvfs-show`, mount path rules of GIO's unix-mount monitor) and document it.
 - If a device is present but not accessible (no udev rule), say so in a notification and in `nspire devices`,
   with the exact fix.
-- IPC: Unix socket `$XDG_RUNTIME_DIR/nspired.sock`, mode 0600, refuses peers with another UID
-  (`SO_PEERCRED`). Frame = 4-byte big-endian length + UTF-8 JSON object; a frame may declare
+- IPC: Unix socket `$XDG_RUNTIME_DIR/nspired/nspired.sock`, mode 0600 in a 0700 folder (one Flatpak grant,
+  `--filesystem=xdg-run/nspired`, reaches it), refuses peers with another UID (`SO_PEERCRED`). Frame = 4-byte big-endian length + UTF-8 JSON object; a frame may declare
   `"payload": <n>` and is then followed by n raw bytes (file contents, OS images, PNGs).
   - Request: `{"id": 1, "op": "<op>", "device": "<id or name, optional>", ...args}`.
     Ops: `devices`, `info`, `list_dir {path}`, `stat {path}`, `read_file {path}`, `write_file {path}` + payload,

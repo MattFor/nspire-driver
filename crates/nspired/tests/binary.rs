@@ -28,7 +28,7 @@ fn nspired(dir: &TestDir) -> Command {
 }
 
 fn wait_for_socket(dir: &TestDir, child: &mut Child) {
-	let socket = dir.path().join(nspired::SOCKET_NAME);
+	let socket = dir.path().join(nspired::SOCKET_FILE);
 	let deadline = Instant::now() + Duration::from_secs(20);
 	while Client::connect(&socket).is_err() {
 		assert!(child.try_wait().unwrap().is_none(), "nspired exited early");
@@ -82,7 +82,7 @@ fn simulated_calculators_through_the_real_binary() {
 		.spawn()
 		.unwrap();
 	wait_for_socket(&dir, &mut child);
-	let socket = dir.path().join(nspired::SOCKET_NAME);
+	let socket = dir.path().join(nspired::SOCKET_FILE);
 	let mut watch = nspired::watch_via(&socket).unwrap();
 	let devs = {
 		let deadline = Instant::now() + Duration::from_secs(20);
@@ -137,7 +137,7 @@ fn simulated_calculators_can_be_mounted() {
 		.spawn()
 		.unwrap();
 	wait_for_socket(&dir, &mut child);
-	let socket = dir.path().join(nspired::SOCKET_NAME);
+	let socket = dir.path().join(nspired::SOCKET_FILE);
 	let deadline = Instant::now() + Duration::from_secs(20);
 	let mount = loop {
 		let d = nspired::list_devices_via(Some(&socket)).unwrap();

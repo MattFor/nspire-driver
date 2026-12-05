@@ -1,4 +1,4 @@
-//! The daemon path: when `nspired` listens on `$XDG_RUNTIME_DIR/nspired.sock`, the CLI lists and reaches
+//! The daemon path: when `nspired` listens on `$XDG_RUNTIME_DIR/nspired/nspired.sock`, the CLI lists and reaches
 //! calculators through it. A stand-in daemon in this process speaks the socket protocol (`nspired::proto`) and
 //! forwards each request to a simulated calculator, so the CLI's side of the protocol is exercised end to end.
 //! Needs no cargo feature: the binary runs its normal daemon client.
@@ -8,6 +8,7 @@
 #[path = "cli/common.rs"]
 mod common;
 
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -34,8 +35,13 @@ impl FakeDaemon {
 		let dir = tempfile::tempdir().expect("temporary folder");
 		std::fs::set_permissions(dir.path(), std::os::unix::fs::PermissionsExt::from_mode(0o700)).expect("chmod");
 		// Otherwise the CLI skips this daemon and falls back to whatever calculator is plugged in.
-		nspired::check_private_dir(dir.path()).expect("a runtime folder the CLI accepts");
-		let listener = UnixListener::bind(dir.path().join("nspired.sock")).expect("socket");
+		let socket = dir.path().join(nspired::SOCKET_FILE);
+		let folder = socket.parent().expect("the socket's folder");
+		std::fs::DirBuilder::new().mode(0o700).create(folder).expect("socket folder");
+		for d in [dir.path(), folder] {
+			nspired::check_private_dir(d).expect("a runtime folder the CLI accepts");
+		}
+		let listener = UnixListener::bind(&socket).expect("socket");
 		let devices = Arc::new(devices);
 		std::thread::spawn(move || {
 			for stream in listener.incoming().flatten() {

@@ -27,8 +27,8 @@ impl TestDir {
 	pub fn new() -> TestDir {
 		static N: AtomicU32 = AtomicU32::new(0);
 		let mut base = std::env::temp_dir();
-		// Room for "/<pid>-<n>/nspired.sock" within the 108-byte socket path limit.
-		if base.as_os_str().len() > 80 {
+		// Room for "/<pid>-<n>/nspired/nspired.sock" within the 108-byte socket path limit.
+		if base.as_os_str().len() > 70 {
 			base = PathBuf::from("/tmp");
 		}
 		let p = base.join(format!("{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
