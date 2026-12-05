@@ -873,8 +873,100 @@ Also `tb:color` (cell colours) **[files]**. A bound column may have no cells: it
 `gg:fig` with `gg:objs` (the construction: functions, points, constraints), `gg:geos`, `gg:geou`, view
 fields (`gg:w`, `gg:h`, `gg:vpx`, `gg:vpy`, `gg:scle`, …), animation and trace settings, embedded
 `gg:wdgt` children of types `EditingLine`, `NewEditingLine`, `TextEdit`, `Ambiguity`, `Container`, `Image`
-**[files]**. The object model is not decoded here. Graphed functions also exist as `sym` functions
-(`f1`, `f2`, … with `p="x"`) **[files]**.
+**[files]**. Graphed functions also exist as `sym` functions (`f1`, `f2`, … with `p="x"`) **[files]**.
+
+The rest of this section was read from documents TI 6.3.0.119 saved with one feature each (Handheld page size,
+default settings): a new Graphs page, f1 to f12, a hidden function, every Zoom item.
+
+**Widget [TI].**
+
+- `wdgt type="TI.GeoGrapher" ver="1.0"`, namespace `urn:TI.GeoGrapher`, prefix `gg`. Children in order:
+  `mFlags` (3072 on a new page), `value` 1, `cry` 0, `legal` none, `schk` false, `guid` (32 hex), `anim_x` 10,
+  `anim_y` 35, `fig`, then eleven empty `gg:wdgt` elements (`Container`, four `NewEditingLine`, four
+  `EditingLine`, `TextEdit`, `Ambiguity`) **[TI]**.
+- `fig` holds `ver` 10, `objs` (the construction), `tool` (one element per tool, see below), then page fields:
+  `anim`, `w` 100, `h` 100, `vpx`, `vpy`, `geos` 1, `geou` cm, `mode` (1 Graphs, 2 Geometry), `trst`, `trmd`,
+  `trpi`, `trcm`, `bkgp`, `gcid`, `scle`, `rscl`, `dpik`, `qmax`, `prek`, `aspa`, `aspp`, `aspo`, `afsh`, `acod`.
+- `gcid` is the colour index (0 to 6) of the last function added, `-1` on a new page. It is the only number in the
+  widget written with ASCII `-`; every other negative number uses U+2212 **[TI]**.
+- Numbers in the construction have at most 13 decimals, trailing zeros dropped (`6.6666666666667`,
+  `33.9622641509434`, `0.7692307692308`) **[TI]**.
+- Every object ends with `lbl`, `stat`, `gpid` 0, `pin` 0 and empty `lhf`, `dlc`, `dfc`, `dbc` **[TI]**.
+
+**A new page [TI].**
+
+Objects 1 to 21, always present **[TI]**:
+
+| Id    | Object                            | Holds                                                                                                                                                                                              |
+|-------|-----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1     | `axes_system`                     | the window `umin` `umax` `vmin` `vmax`, the axes rectangle `srfx` `srfy` `srfw` `srfh` (page units, y up), tick modes `timu` `timv` (0) and values `tivu` `tivv` (−1 = Auto), `aazm` the last Zoom |
+| 2, 4  | `axis`                            | `xaxis` / `yaxis`; `sm1` `sm2` = window ends × page units per window unit; `lbl` x / y                                                                                                             |
+| 3, 5  | `label`                           | the axis names x and y                                                                                                                                                                             |
+| 6     | `grid`                            | `asho` 0 (No Grid), colour 14342874 (`0xDADADA`)                                                                                                                                                   |
+| 7-14  | `number`+`text`                   | end values: `axisval/ty` 0 xmax, 1 xmin, 2 ymax, 3 ymin; `num` the value; the `text` child shows it                                                                                                |
+| 15-18 | `number`+`text`                   | tick steps: `axistic/ty` 0 x, 1 y; `num` the step (the label next to the origin)                                                                                                                   |
+| 19-21 | `axes_3d`, `camera3d`, `ztrace3d` | the 3D view                                                                                                                                                                                        |
+
+- Handheld page: window −10 to 10 and −6.6666666666667 to 6.6666666666667; `srfx` 33.9622641509434, `srfy`
+  38.6918238993711, `srfw` 32, `srfh` 21.3333333333333 **[TI]**.
+- Page point of a window point: x = `srfx` + (u − `umin`) / (`umax` − `umin`) × `srfw`; y likewise with `srfy`,
+  `srfh` (y grows upwards). Checked against the stored label positions **[TI]**.
+- `tool/ToolGrapher`: `vis` 1 while the entry line shows, 0 when hidden; `dhs` the function history, each name
+  between stars (`*f1**f2*`) **[TI]**.
+
+**A function `f1(x)=…` [TI].**
+
+Three objects appended to `objs` with the next ids, and a `sym` entry **[TI]**:
+
+- `expression`: `r_expr` (empty), `expr`, `prms` x, `xtpe` 1, `acol` colour, `relv` (same as `expr`), `lbl` f1,
+  `stat` 8208. An unnamed `y=` relation (TI 3 document) has `xtpe` 3 and an empty `lbl`.
+- `graph`: `par` = `1 <expression id> ` (trailing space), `graph_e` with `step` = (xmax − xmin) / 26 and `nmpt` 25,
+  `expr`, `pref` `f1(x)`, `type` 0, `alco` colour, `afco` 0, `apst` 0, `apth` 0, `asho` (1 shown, 0 hidden),
+  `alas` 2, `adsc` 0, `alps` 0.
+- `label`: `par` = graph id, `lbl_g` (`t` = the x where it sits on the graph, `dx` 0, `dy` −0.5 below or a positive
+  value above, `pset` 0, `eqnm` 0), `chrs` = `1 1 3 0 0 0 f1(x)=x^2` and a line break, `deta` 1, `atta` 1,
+  `x` `y` `w` `h` (page units; `h` 2.2138364779874 for one line, 4.7295597484277 for a fraction), `atco` colour,
+  then `afon` 0, `asho` 1, `ldis`, `tgtr`, `tgtb`, `tgfr`, `tgfb` 0. TI moves `t` when the window changes.
+- `gg:expr` spells every 2D template out: `x^(2)`, `((1)/(x-2))`, `((x)/(2))+1`, `((x^(2))/(4))-5`, `2^(x)`,
+  `√(x)`, `abs(x)-3`. The `sym` value and the label use TI's linear form: `x^2`, `1/(x-2)`, `x/2+1`, `2^x`.
+- `sym`: `<e t="6" f="0" c="COLOUR"><n>f1</n><p>x</p><v>x^2</v></e>`. TI sorts `sym` by name (f1, f10, f11, f2).
+- Hiding a function (its box in the entry line) changes only the graph's `asho` to 0; the label keeps `asho` 1.
+
+**Colours [TI].**
+
+New functions take seven colours in turn, then start again (f8 is blue). The construction writes each colour
+one step off in red; `sym` `c` has the plain value **[TI]**:
+
+| Index | Colour  | `sym` `c` | `acol`, `alco`, `atco` |
+|-------|---------|-----------|------------------------|
+| 0     | blue    | 255       | 65791 (`0x0100FF`)     |
+| 1     | red     | 16711680  | 16646144 (`0xFE0000`)  |
+| 2     | black   | 0         | 65536 (`0x010000`)     |
+| 3     | magenta | 16711935  | 16646399 (`0xFE00FF`)  |
+| 4     | green   | 32768     | 98304 (`0x018000`)     |
+| 5     | orange  | 16750899  | 16685363 (`0xFE9933`)  |
+| 6     | brown   | 10040064  | 10105600 (`0x9A3300`)  |
+
+**Zoom (handheld page) [TI].**
+
+`aazm` after each item: Standard 4, Trig 2, Quadrant 1 1, Decimal 5, Square 13, Fit 9, In, Out and User 0
+**[TI]**.
+
+| Item       | Window after it (from Standard)                                    | Tick step x, y |
+|------------|--------------------------------------------------------------------|----------------|
+| Standard   | −10…10, −6.6666666666667…6.6666666666667                           | 1, 1           |
+| Trig       | −6.2831853071796…6.2831853071796, −4.1887902047864…4.1887902047864 | 0.5, 0.5       |
+| Quadrant 1 | −4…20, −2.6666666666667…13.3333333333333                           | 1, 1           |
+| Decimal    | −31.95…31.95, −21.3…21.3                                           | 2, 2           |
+| Square     | unchanged (Standard is square)                                     | 1, 1           |
+| Fit        | x kept; y −13.0012137898067…107.0197745302515 for x²−3             | 1, 5           |
+| In         | half the width and height, centred on the click                    | 0.2, 0.2       |
+| Out        | twice the width and height, centred on the click                   | 1, 1           |
+| User       | unchanged after Out                                                | 1, 1           |
+
+- Fit: the y range of the graph over the x window, with about 10 % added above and below.
+- End values show two decimals at most (`6.67`, `13.33`, `107.02`, `−13`); whole multiples of π show as `2*π`
+  (drawn `2·π`) **[TI]**.
 
 ### 7.8 Data & Statistics (`TI.DataGrapher`)
 
