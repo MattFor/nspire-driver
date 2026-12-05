@@ -11,7 +11,7 @@ Every fact carries a marker:
 | **[HW-c2]**    | verified on the same handheld in USB **configuration 2**, where it speaks the classic (pre-CX II) framing (§2.5). This is the classic protocol as implemented by OS 6.4; genuine classic hardware (PID `0xE012`) was not available |
 | **[src: X]**   | taken from source X (§16); not re-checked on hardware                                                                                                                                                                              |
 | **[inferred]** | our reading of the evidence; a hypothesis                                                                                                                                                                                          |
-| **[TI]**       | NEW: read from TI's own link code by static analysis (TI-Nspire CX CAS Student Software 6.3.0.119 for Windows: `navnet.jar`, `navnet.dll`, `nwb_nspire_connector.dll`); not yet re-checked on hardware                             |
+| **[TI]**       | read from TI's own link code by static analysis (TI-Nspire CX CAS Student Software 6.3.0.119 for Windows: `navnet.jar`, `navnet.dll`, `nwb_nspire_connector.dll`); not yet re-checked on hardware                                  |
 
 Hex is written `0x1234` in prose and as space-separated bytes in dumps. Multi-byte integers on the wire are
 **big-endian** unless a field says otherwise (the only little-endian data are screenshot pixels). The
@@ -711,8 +711,8 @@ or provoked another address request, and was removed (commit 7649e3c). [src: lib
 
 TI's host stack pings every node with NNSE ECHO and drops nodes that stop answering ("Stream[Idx] Dead"). [src:
 TI webconn] The ping is one ECHO with ACK requested and the text `you there?` plus NUL; its period was not
-found. TI's Java layer reports every node as responsive. [TI] The calculator itself never dropped an idle link in our tests (gaps up to 20 s) [HW]; a host needs
-no keepalive but can use NNSE ECHO (§5.4) as a cheap liveness check.
+found. TI's Java layer reports every node as responsive. [TI] The calculator itself never dropped an idle link in
+our tests (gaps up to 20 s) [HW]; a host needs no keepalive but can use NNSE ECHO (§5.4) as a cheap liveness check.
 
 ### 5.10 Host state machine (NNSE)
 
@@ -1080,15 +1080,17 @@ NNSE:     C801:8013 -> 6400:4060  02        then  C801:40DE -> 6400:4060  80 13
 classic:  6401:8000 -> 6400:4060  02        then  6401:40DE -> 6400:4060  80 00
 ```
 
-The device client ID increments per notification (`8010`, `8011`, …). The byte is PROCESS_QUEUE_CMD: TI's
-host file service hands it to the application as "process the queue", and TI's `TI_NN_SyncProcessQueue`
-sends the same single byte the other way. It starts the transfers a handheld queues for the computer. [TI] [addition 2026-11-18, nspire-sim, from the 2026-11-17 probe logs] [HW] The first `02` came
-8 ms after the host's closing `FF 00` of the GetFile, its disconnect 6 ms later; the second pair 0.12 s or
-1.0 s later (two sessions), queued behind any answer to a request sent meanwhile. The NNSE counter is not
-reset by a USB reset (`8010`-`8012` in one session, `8013`, `8014` in the next); in configuration 2 the first
-notification used `8000`. NNSE host: drop both. Classic host: NACK the first, ACK the disconnect (§4.6). A host that
-pairs replies with requests only by arrival order desynchronises here, so match on dst_sid = own client ID
-and src_addr = `6401`.
+The byte `02` is PROCESS_QUEUE_CMD: TI's host file service hands it to the application as "process the queue",
+and TI's `TI_NN_SyncProcessQueue` sends the same single byte the other way. It starts the transfers a handheld
+queues for the computer. [TI]
+
+[addition 2026-11-18, nspire-sim, from the 2026-11-17 probe logs] [HW] The device client ID increments per
+notification (`8010`, `8011`, …). The first `02` came 8 ms after the host's closing `FF 00` of the GetFile, its
+disconnect 6 ms later; the second pair 0.12 s or 1.0 s later (two sessions), queued behind any answer to a request
+sent meanwhile. The NNSE counter is not reset by a USB reset (`8010`-`8012` in one session, `8013`, `8014` in the
+next); in configuration 2 the first notification used `8000`.
+NNSE host: drop both. Classic host: NACK the first, ACK the disconnect (§4.6). A host that pairs replies with
+requests only by arrival order desynchronises here, so match on dst_sid = own client ID and src_addr = `6401`.
 
 ### 12.11 Transfer dialogs on the handheld
 
