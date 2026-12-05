@@ -425,7 +425,15 @@ impl<T: Transport> Link<T> {
 		loop {
 			match self.family {
 				Family::CxII => {
-					if let Some(f) = self.take(Frame::decode) {
+					// A frame for another address is junk: a stray padding byte in front of a frame of one repeated
+					// byte (white screenshot data) reads as a frame with a valid checksum, addressed to the calculator.
+					let for_host = |b: &[u8]| match Frame::decode(b)? {
+						(f, _) if f.dst != nnse::addr::HOST && f.dst != nnse::addr::BROADCAST => {
+							Err(DecodeError::Invalid("frame not for the host"))
+						}
+						ok => Ok(ok),
+					};
+					if let Some(f) = self.take(for_host) {
 						return self.handle_frame(f);
 					}
 				}
@@ -524,10 +532,6 @@ impl<T: Transport> Link<T> {
 	}
 
 	fn handle_frame(&mut self, f: Frame) -> Result<Event> {
-		if f.dst != nnse::addr::HOST && f.dst != nnse::addr::BROADCAST {
-			debug!("NNSE frame for address {:02x} ignored", f.dst);
-			return Ok(Event::Other);
-		}
 		if f.service & svc::ACK != 0 {
 			return Ok(Event::Ack {
 				service: f.service & !svc::ACK,
@@ -857,27 +861,50 @@ mod tests {
 				1..25,
 			)
 		) {
-			let mut transfers = Vec::new();
-			let mut expected = Vec::new();
-			for (i, (len, fill, ack, stray, split)) in items.into_iter().enumerate() {
-				let data = vec![fill; len];
-				let mut t = frame(i as u16 + 100, if ack { OPT_ACK } else { 0 }, &data);
-				if t.len().is_multiple_of(64) {
-					t.push(fill ^ 0x5A);
-				}
-				if let Some(b) = stray {
-					transfers.push(vec![b]);
-				}
-				match split {
-					Some(at) if at < t.len() => {
-						transfers.push(t[..at].to_vec());
-						transfers.push(t[at..].to_vec());
-					}
-					_ => transfers.push(t),
-				}
-				expected.push(data);
-			}
+			let (transfers, expected) = padded_strayed_split(items);
 			proptest::prop_assert_eq!(delivered(transfers), expected);
+		}
+	}
+
+	type Item = (usize, u8, bool, Option<u8>, Option<usize>);
+
+	/// The transfers for the property above: one frame of `len` bytes of `fill` per item, a padding byte after
+	/// a frame whose length is a multiple of 64, a stray byte transfer before it, the frame split at `split`.
+	fn padded_strayed_split(items: Vec<Item>) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
+		let mut transfers = Vec::new();
+		let mut expected = Vec::new();
+		for (i, (len, fill, ack, stray, split)) in items.into_iter().enumerate() {
+			let data = vec![fill; len];
+			let mut t = frame(i as u16 + 100, if ack { OPT_ACK } else { 0 }, &data);
+			if t.len().is_multiple_of(64) {
+				t.push(fill ^ 0x5A);
+			}
+			if let Some(b) = stray {
+				transfers.push(vec![b]);
+			}
+			match split {
+				Some(at) if at < t.len() => {
+					transfers.push(t[..at].to_vec());
+					transfers.push(t[at..].to_vec());
+				}
+				_ => transfers.push(t),
+			}
+			expected.push(data);
+		}
+		(transfers, expected)
+	}
+
+	/// Leftover bytes in front of a frame of one repeated byte: a false frame starting in them passes the checksum
+	/// (found by the property above).
+	#[test]
+	fn leftover_that_passes_the_checksum_keeps_the_frame() {
+		for case in [
+			(544, 255, true, Some(255), None),
+			(992, 255, true, Some(255), Some(1)),
+			(992, 255, true, Some(255), Some(259)),
+		] {
+			let (transfers, expected) = padded_strayed_split(vec![case]);
+			assert_eq!(delivered(transfers), expected, "{case:?}");
 		}
 	}
 }

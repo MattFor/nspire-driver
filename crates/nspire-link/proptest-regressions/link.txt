@@ -6,3 +6,5 @@
 # everyone who runs the test benefits from these saved cases.
 cc 87fb6ed98d9919ab0e61a2a6d4920ea64cab068c543b13e47a28eb95b7831c63 # shrinks to items = [(36, 0, false, None, None), (36, 0, false, None, None)]
 cc 6b3ba4a1bd7db8a41efcb0282385cd480ff9198279f7aeeae65aae4e9aeb74e7 # shrinks to items = [(42, 0, true, Some(0), Some(1))]
+cc 62a009a7d97f9d9b58d4eb9637e692b7720cbb855bec219f97cc68839647e11b # shrinks to items = [(544, 255, true, Some(255), None)]
+cc cf9615fa1168469986cff71a8c1df5eaab5e6b49033294d78cf13c8d7f0f3e0a # shrinks to items = [(992, 255, true, Some(255), Some(1))]
