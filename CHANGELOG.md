@@ -5,6 +5,13 @@
 ### Added
 
 - A Void Linux template in `packaging/void/` for building a package yourself.
+- `nspire`, the calculator mount and `nspired` refuse to write, copy or rename a document to `Exit Test Mode.tns`,
+  in any case or spacing. That document ends Press-to-Test on the handheld.
+
+### Changed
+
+- `nspired` listens on `$XDG_RUNTIME_DIR/nspired/nspired.sock`, in a folder of its own that a Flatpak app can be
+  given access to.
 
 ### Fixed
 
