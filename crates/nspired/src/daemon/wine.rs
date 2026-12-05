@@ -145,6 +145,34 @@ fn client(mut s: TcpStream, slot: Pending, shared: &Arc<Shared>, watchers: &Watc
 	}
 }
 
+/// `NSPIRED_WINE_CAPTURE`: the file that gets every transfer of each lease, appended, mode 0600 (it holds the
+/// documents that pass).
+fn capture_file() -> Option<io::LineWriter<std::fs::File>> {
+	use std::os::unix::fs::OpenOptionsExt;
+	let path = std::env::var_os("NSPIRED_WINE_CAPTURE")?;
+	match std::fs::OpenOptions::new()
+		.create(true)
+		.append(true)
+		.mode(0o600)
+		.open(&path)
+	{
+		Ok(f) => {
+			info!(
+				"wine bridge: capturing every transfer to {}",
+				Path::new(&path).display()
+			);
+			Some(io::LineWriter::new(f))
+		}
+		Err(e) => {
+			warn!(
+				"wine bridge: cannot open the capture file {}: {e}",
+				Path::new(&path).display()
+			);
+			None
+		}
+	}
+}
+
 fn lease(mut s: TcpStream, shared: &Arc<Shared>) {
 	let started = Instant::now();
 	let Some((port, handle)) = shared.bridge_candidate() else {
@@ -178,7 +206,10 @@ fn lease(mut s: TcpStream, shared: &Arc<Shared>) {
 	if let Some(t) = lease.transport() {
 		let iface = t.interface();
 		if server::grant(&mut s, &iface).is_ok() {
-			let end = server::run_lease(s, t, &iface);
+			let end = match capture_file() {
+				Some(f) => server::run_lease(s, &mut server::Capture::new(t, f), &iface),
+				None => server::run_lease(s, t, &iface),
+			};
 			info!("wine bridge lease on {port} ended: {end:?}");
 		}
 	}

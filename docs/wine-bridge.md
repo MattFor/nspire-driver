@@ -300,6 +300,12 @@ brackets around lease start and end. Set `NSPIRED_WINE_LOG` in the TI/Wine proce
 each shim WinUSB call and completion. The daemon trace records calls at the `Transport` boundary: it cannot see
 USB IN completions retained inside `UsbTransport` while TI has no `ReadPipe` pending.
 
+The trace keeps only the first 32 bytes of each transfer. For a full capture, set `NSPIRED_WINE_CAPTURE` to a
+file path before starting `nspired`. Each lease then appends every completed transfer, whole, one line each:
+`t=+SECONDS OUT|IN LEN HEX`, with time counted from the lease start. The file is created with mode 0600: it holds
+every document that passes. This records all frames TI's software and the handheld exchange, with no root and no
+`usbmon` (`server::Capture`).
+
 `examples/bridge-forwarder.rs` is the development stand-in for `nspired`: one handheld, leases and events
 as above (`cargo run -p nspire-wine --example bridge-forwarder [token-file]`, `RUST_LOG=debug|trace`).
 

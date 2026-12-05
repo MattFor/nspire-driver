@@ -77,6 +77,60 @@ macro_rules! wine_transfer_trace {
 	};
 }
 
+/// A [`Transport`] that copies every completed transfer, whole, to `out`: one line `t=+SECONDS OUT|IN LEN HEX`
+/// each. `nspired` wraps a lease's transport in it when `NSPIRED_WINE_CAPTURE` names a file, which records all
+/// that TI's software and the handheld exchange (wine-bridge.md §4.5, "Transfer trace").
+pub struct Capture<'a, T: ?Sized, W> {
+	inner: &'a mut T,
+	out: W,
+	started: Instant,
+}
+
+impl<'a, T: Transport + ?Sized, W: Write + Send> Capture<'a, T, W> {
+	/// Capture the transfers of `inner` into `out`.
+	pub fn new(inner: &'a mut T, out: W) -> Self {
+		Capture {
+			inner,
+			out,
+			started: Instant::now(),
+		}
+	}
+
+	fn log(&mut self, dir: &str, data: &[u8]) {
+		let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
+		let hex = if hex.is_empty() { "-".into() } else { hex };
+		let t = self.started.elapsed().as_secs_f64();
+		// A failed write costs the capture line, never the lease.
+		let _ = writeln!(self.out, "t=+{t:.6}s {dir} {} {hex}", data.len());
+	}
+}
+
+impl<T: Transport + ?Sized, W: Write + Send> Transport for Capture<'_, T, W> {
+	fn family(&self) -> nspire_link::Family {
+		self.inner.family()
+	}
+
+	fn write(&mut self, data: &[u8], timeout: Duration) -> Result<(), TransportError> {
+		self.inner.write(data, timeout)?;
+		self.log("OUT", data);
+		Ok(())
+	}
+
+	fn read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, TransportError> {
+		let n = self.inner.read(buf, timeout)?;
+		self.log("IN", &buf[..n]);
+		Ok(n)
+	}
+
+	fn sleep(&mut self, d: Duration) {
+		self.inner.sleep(d);
+	}
+
+	fn reset(&mut self) -> Result<(), TransportError> {
+		self.inner.reset()
+	}
+}
+
 /// `$XDG_RUNTIME_DIR/nspired/wine-bridge`, where the shim looks for the port and token.
 pub fn default_token_path() -> Option<PathBuf> {
 	std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join(proto::TOKEN_FILE))
@@ -694,6 +748,65 @@ mod tests {
 		assert_eq!(calc.read_file("/bridge/a.tns", &mut |_| {}).unwrap(), vec![7u8; 3000]);
 		drop(calc);
 		assert_eq!(end.recv_timeout(T).unwrap(), LeaseEnd::ClientGone);
+	}
+
+	#[derive(Clone, Default)]
+	struct Shared(std::sync::Arc<Mutex<Vec<u8>>>);
+
+	impl Write for Shared {
+		fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+			self.0.lock().unwrap().extend_from_slice(b);
+			Ok(b.len())
+		}
+
+		fn flush(&mut self) -> io::Result<()> {
+			Ok(())
+		}
+	}
+
+	/// A captured lease holds every frame whole, in order: the handheld's ADDR request first, and the 3000 file
+	/// bytes, which the 32-byte trace cuts off.
+	#[test]
+	fn capture_records_every_transfer_whole() {
+		let mut sim = sim();
+		sim.add_file("/c/a.tns", &[7u8; 3000]).unwrap();
+		let out = Shared::default();
+		let l = TcpListener::bind("127.0.0.1:0").unwrap();
+		let addr = l.local_addr().unwrap();
+		let w = out.clone();
+		let served = thread::spawn(move || {
+			let (mut s, _) = l.accept().unwrap();
+			assert_eq!(handshake(&mut s, TOKEN).unwrap(), Request::Lease);
+			grant(&mut s, &cx2()).unwrap();
+			run_lease(s, &mut Capture::new(&mut sim, w), &cx2())
+		});
+		let lease = Lease::open(addr, TOKEN, soon(), Box::new(|| {})).unwrap();
+		let mut calc = Device::connect(Bridged { lease, read: None }).unwrap();
+		assert_eq!(calc.read_file("/c/a.tns", &mut |_| {}).unwrap(), vec![7u8; 3000]);
+		drop(calc);
+		assert_eq!(served.join().unwrap(), LeaseEnd::ClientGone);
+
+		let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
+		let mut ins = String::new();
+		for (i, line) in text.lines().enumerate() {
+			let f: Vec<&str> = line.split(' ').collect();
+			assert_eq!(f.len(), 4, "{line}");
+			assert!(f[0].starts_with("t=+") && (f[1] == "IN" || f[1] == "OUT"), "{line}");
+			assert_eq!(f[3].len(), 2 * f[2].parse::<usize>().unwrap(), "{line}");
+			if i == 0 {
+				assert!(
+					f[1] == "IN" && f[3].starts_with("0001ffff"),
+					"first transfer is the ADDR request: {line}"
+				);
+			}
+			if f[1] == "IN" {
+				ins.push_str(f[3]);
+			}
+		}
+		assert!(
+			ins.matches(&"07".repeat(1400)).count() >= 2,
+			"the file's frames are whole"
+		);
 	}
 
 	#[test]
