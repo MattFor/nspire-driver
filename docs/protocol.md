@@ -215,6 +215,9 @@ CX II; configuration 2 is useful to test classic-framing code against real hardw
 | libnspire classic, every bulk transfer                            | 10 s                                                     | [src: libnspire usb.c]   |
 | libnspire CX II, first read of a frame / rest of a frame / writes | 60 s / 1 s / 1 s                                         | [src: libnspire cx2.cpp] |
 | tilibs default; while waiting for the classic LOGIN request       | 1.5 s; 4 s                                               | [src: tilibs]            |
+| TI, reply to any file-service request; OS image, each reply       | 62 s                                                     | [TI]                     |
+| TI, first data of a GetFile                                       | 152 s                                                    | [TI]                     |
+| TI, NNSE retransmission of an un-ACKed frame                      | every 1.2 s, for up to 60 s (50 tries)                   | [TI]                     |
 
 Recommended: retransmit an un-ACKed NNSE frame after 1.25 s (the handheld's own interval), give up after
 5 tries; wait up to 10 s for a response (60 s during OS installation); treat `LIBUSB_ERROR_NO_DEVICE` as the
@@ -325,35 +328,39 @@ TI's software prints addresses as `high.low` (`100.0`, `100.1`). [src: hackspire
 IDs below `0x8000` are fixed services. Client (ephemeral) IDs are `0x8000` and up; the host allocates its own,
 and the handheld allocates its own when it opens a session to a host service.
 
-| ID       | Name                                                                             | Side                                              | Status                      |
-|----------|----------------------------------------------------------------------------------|---------------------------------------------------|-----------------------------|
-| `0x00D3` | NACK ("no such service")                                                         | source of a classic NACK                          | §4.4 [HW-c2]                |
-| `0x00FE` | ACK of a packet whose seq is 0                                                   | classic                                           | §4.4                        |
-| `0x00FF` | ACK                                                                              | classic                                           | §4.4 [HW-c2]                |
-| `0x4001` | null                                                                             | device                                            | unknown                     |
-| `0x4002` | echo                                                                             | device                                            | §8 [HW]                     |
-| `0x4003` | address request / assignment                                                     | both                                              | §4.2 [HW] [HW-c2]           |
-| `0x4004` | "service tuning"                                                                 | device                                            | unknown [src: hackspire]    |
-| `0x4020` | device information                                                               | device                                            | §9 [HW]                     |
-| `0x4021` | screen capture (raw)                                                             | device                                            | no answer on the CX II [HW] |
-| `0x4022` | event                                                                            | device                                            | unknown                     |
-| `0x4023` | shutdown                                                                         | device                                            | unknown; not probed         |
-| `0x4024` | screen capture, RLE                                                              | device                                            | §10 [HW]                    |
-| `0x4041` | activity                                                                         | device                                            | unknown                     |
-| `0x4042` | key presses ("TE_MLPDEV")                                                        | device                                            | §11 [HW]                    |
-| `0x4043` | RPC ("TE_RPC")                                                                   | device                                            | unknown                     |
-| `0x4050` | login                                                                            | **host** service the classic handheld connects to | §4.6                        |
-| `0x4051` | messages                                                                         | unknown                                           | unknown                     |
-| `0x4054` | hub connection                                                                   | unknown                                           | unknown                     |
-| `0x4060` | file management ("sync"); the handheld also connects to a host `0x4060` (§12.10) | both                                              | §12 [HW]                    |
-| `0x4070` | TI-Robot                                                                         | device                                            | unknown                     |
-| `0x4080` | OS installation                                                                  | device                                            | §13                         |
-| `0x4090` | remote management                                                                | device                                            | unknown                     |
-| `0x40DE` | service disconnect                                                               | both                                              | §4.5 [HW] [HW-c2]           |
-| `0x5000` | extended echo                                                                    | device                                            | unknown                     |
+| ID       | Name                                                                             | Side                                              | Status                              |
+|----------|----------------------------------------------------------------------------------|---------------------------------------------------|-------------------------------------|
+| `0x00D3` | NACK ("no such service")                                                         | source of a classic NACK                          | §4.4 [HW-c2]                        |
+| `0x00FE` | ACK of a packet whose seq is 0                                                   | classic                                           | §4.4                                |
+| `0x00FF` | ACK                                                                              | classic                                           | §4.4 [HW-c2]                        |
+| `0x4001` | null ("NULL")                                                                    | device                                            | not opened by Student Software [TI] |
+| `0x4002` | echo                                                                             | device                                            | §8 [HW]                             |
+| `0x4003` | address request / assignment                                                     | both                                              | §4.2 [HW] [HW-c2]                   |
+| `0x4004` | "service tuning" ("TUNE")                                                        | device                                            | not opened by Student Software [TI] |
+| `0x4020` | device information                                                               | device                                            | §9 [HW]                             |
+| `0x4021` | screen capture (raw)                                                             | device                                            | no answer on the CX II [HW]         |
+| `0x4022` | event                                                                            | device                                            | classroom only [TI]                 |
+| `0x4023` | shutdown                                                                         | device                                            | not opened by Student Software [TI] |
+| `0x4024` | screen capture, RLE                                                              | device                                            | §10 [HW]                            |
+| `0x4041` | activity                                                                         | device                                            | classroom only [TI]                 |
+| `0x4042` | key presses ("TE_MLPDEV")                                                        | device                                            | §11 [HW]                            |
+| `0x4043` | RPC ("TE_RPC")                                                                   | device                                            | classroom only [TI]                 |
+| `0x4050` | login                                                                            | **host** service the classic handheld connects to | §4.6                                |
+| `0x4051` | messages: TI connects, writes one message, disconnects (`TI_NN_SyncForce`)       | device                                            | payload unknown [TI]                |
+| `0x4054` | hub connection                                                                   | device                                            | not opened by Student Software [TI] |
+| `0x4060` | file management ("sync"); the handheld also connects to a host `0x4060` (§12.10) | both                                              | §12 [HW]                            |
+| `0x4070` | TI-Robot (`robotService.c`)                                                      | device                                            | not needed by a host                |
+| `0x4080` | OS installation                                                                  | device                                            | §13                                 |
+| `0x4090` | manage handheld ("MHH"): teacher-side commands, Press-to-Test control among them | device                                            | a host must never open it           |
+| `0x40DE` | service disconnect                                                               | both                                              | §4.5 [HW] [HW-c2]                   |
+| `0x5000` | extended echo                                                                    | device                                            | not opened by Student Software [TI] |
 
 [src: hackspire, tilibs nsp_vpkt.h / nsp_cmd.h; TI webconn names TE_MLPDEV, TE_RPC, PRESENTATION, ACTIVITY,
 HUB_CONNECTION, SHUTDOWN, EXTECHO, LOGIN, SYNC, INSTALLOS]
+
+The service names are TI's constants in `navnet.jar`. Student Software 6.3 itself opens only 0x4020, 0x4024,
+0x4042, 0x4051, 0x4060 and 0x4080 on a handheld, and runs a host 0x4060 (with incoming and outgoing folders)
+for transfers the handheld starts. [TI]
 
 ### 3.6 Messages longer than one packet
 
@@ -445,8 +452,9 @@ Examples [HW-c2]:
 - An ACK confirms reception only; the outcome follows in a response message.
 - Stop-and-wait: send the next packet only after the previous one was ACKed. Every packet of a split message
   is ACKed individually (screenshot data: device sends packet, host ACKs, device sends next). [HW-c2]
-- The device ACKed within 1-2 ms. [HW-c2] Retransmission on the classic is undocumented; libnspire and tilibs
-  never retransmit, and neither should a host (a missing ACK means the link is broken: reset). [inferred]
+- The device ACKed within 1-2 ms. [HW-c2] TI's NavNet stack resends a classic packet after a NACK and after a
+  missing ACK; its counts and timers were not extracted. [TI] libnspire and tilibs never retransmit. A host
+  that does not retransmit treats a missing ACK as a broken link and resets. [inferred]
 - While waiting for an ACK or a response the host can receive unrelated packets (LOGIN, notifications,
   disconnects, §4.6). It answers them and keeps waiting.
 
@@ -565,11 +573,11 @@ webconn strings]; every field below was seen on the wire [HW] unless marked othe
 
 | Offset | Size | Field    | Notes                                                                                                                                           |
 |--------|------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------|
-| 0      | 1    | misc     | `00` in every frame seen; an ACK copies it                                                                                                      |
+| 0      | 1    | reserved | `00` in every frame seen; an ACK copies it. TI's connector never sets nor reads it [TI]                                                         |
 | 1      | 1    | service  | bits 0-6: NNSE service (§5.4); bit 7 (`0x80`) set = this frame is an ACK                                                                        |
 | 2      | 1    | src      | source NNSE address (§5.3)                                                                                                                      |
 | 3      | 1    | dst      | destination NNSE address                                                                                                                        |
-| 4      | 1    | unknown  | `00` in every frame seen; an ACK copies it                                                                                                      |
+| 4      | 1    | reserved | `00` in every frame seen; an ACK copies it. TI's connector never sets nor reads it [TI]                                                         |
 | 5      | 1    | opt      | bit 0 (`0x01`): ACK requested; bit 3 (`0x08`): retransmission. Values seen: `00`, `01`, `08` (ACK of a retransmission), `09`. TI calls it "Opt" |
 | 6      | 2    | length   | frame length including this header                                                                                                              |
 | 8      | 2    | seq      | §5.5                                                                                                                                            |
@@ -602,24 +610,25 @@ Worked example, the host's address reply `00 01 FE 01 00 00 00 0D 00 00 [81 EF] 
 | `0x01`  | the calculator, from its first frame after the host's ADDR reply |
 
 TI logs NNSE addresses as `IP = .<n>` and keeps a node table, so the layer was designed for several handhelds
-behind a hub. [src: TI webconn] A host drops frames whose dst is neither `0xFE` nor `0xFF`.
+behind a hub. [src: TI webconn] A host drops frames whose dst is neither `0xFE` nor `0xFF`. TI's NNSE stack
+gives the handheld NavNet address 200.1 (`C8 01`), the source of its notifications (§3.4, §12.10). [TI]
 
 ### 5.4 NNSE services
 
-| ID     | TI name                  | Direction                              | Payload                                                                                                                                   |
-|--------|--------------------------|----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
-| `0x01` | `TI_CN_SVC_ADDRESS`      | calc → host                            | request `00` + 64-byte client ID; host reply `80` (§5.6) [HW]                                                                             |
-| `0x02` | `TI_CN_SVC_TIME`         | calc → host                            | request `00`; host reply `80` + time (§5.6) [HW]                                                                                          |
-| `0x03` | `TI_CN_SVC_ECHO`         | host → calc (TI pings devices with it) | request `00` + any bytes, opt 01; reply `80` only (the data is not echoed), opt 00, and it arrives **before** the ACK of the request [HW] |
-| `0x04` | `TI_CN_SVC_NAVNET`       | both                                   | one NavNet packet (§5.8) [HW]                                                                                                             |
-| `0x05` | `TI_CN_SVC_TRANSMIT`     |                                        | unknown                                                                                                                                   |
-| `0x06` | `TI_CN_SVC_LOOPBACK`     |                                        | unknown                                                                                                                                   |
-| `0x07` | `TI_CN_SVC_STATS`        |                                        | unknown                                                                                                                                   |
-| `0x08` | `TI_CN_SVC_NAVNET_CTRL`? | calc → host                            | request `01` (opt 01); host reply `81 03` [HW]                                                                                            |
+| ID     | TI name                 | Direction                              | Payload                                                                                                                                                                                                                                                                               |
+|--------|-------------------------|----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `0x01` | `TI_CN_SVC_ADDRESS`     | calc → host                            | request `00` + 64-byte client ID; host reply `80` (§5.6) [HW]. Host reply `82`: known node, address given again. Request `03`: node reset, host reply `83`. Host `01`: address release [TI]                                                                                           |
+| `0x02` | `TI_CN_SVC_TIME`        | calc → host                            | request `00`; host reply `80` + time (§5.6) [HW]                                                                                                                                                                                                                                      |
+| `0x03` | `TI_CN_SVC_ECHO`        | host → calc (TI pings devices with it) | request `00` + any bytes, opt 01; reply `80` only (the data is not echoed), opt 00, and it arrives **before** the ACK of the request [HW]. Opcodes: `00` EMPTY (reply is the opcode alone), `01` SAME (reply repeats the data), `02` LARGER (data plus one byte); others refused [TI] |
+| `0x04` | `TI_CN_SVC_NAVNET`      | both                                   | one NavNet packet (§5.8) [HW]                                                                                                                                                                                                                                                         |
+| `0x05` | `TI_CN_SVC_TRANSMIT`    | none                                   | TI's connector has no handler for it [TI]                                                                                                                                                                                                                                             |
+| `0x06` | `TI_CN_SVC_LOOPBACK`    | either                                 | the receiver sends the frame back unchanged [TI]                                                                                                                                                                                                                                      |
+| `0x07` | `TI_CN_SVC_STATS`       | either                                 | link statistics; not needed by a host [TI]                                                                                                                                                                                                                                            |
+| `0x08` | `TI_CN_SVC_NAVNET_CTRL` | calc → host                            | request `01` (opt 01); host reply `81 03` [HW]. Opcodes `00` status query, `01` start stream, `02` stop stream; reply `opcode \| 0x80` + one status byte (14-byte frame); TI logs it as "Navnet Status" [TI]                                                                          |
 
-Service numbers 1-8 come from libnspire/Firebird and the wire; the TI names from webconn strings, matched by
-their order (NULL, ADDRESS, TIME, ECHO, NAVNET, TRANSMIT, LOOPBACK, STATS, NAVNET_CTRL) [inferred]. Payload
-convention: the first byte is an opcode, a reply carries `opcode | 0x80`. [inferred]
+Service numbers and TI names: 0 NULL, 1 ADDRESS, 2 TIME, 3 ECHO, 4 NAVNET, 5 TRANSMIT, 6 LOOPBACK, 7 STATS, 8
+NAVNET_CTRL (TI's own number-to-name table). [TI] Payload convention: the first byte is an opcode, a reply
+carries `opcode | 0x80`. [TI]
 
 ### 5.5 Sequence numbers, ACKs, retransmission
 
@@ -641,25 +650,28 @@ convention: the first byte is an opcode, a reply carries `opcode | 0x80`. [infer
   simply drops every frame with bit 3, which loses data if one of its own ACKs was lost.) [inferred]
 - A frame whose seq the calculator considers stale (a new host process reusing low numbers without a reset)
   was neither ACKed nor answered. [HW]
+- TI's router keeps the last accepted seq per peer. Same seq: a duplicate, ACKed again and dropped. More than
+  10 ahead (16-bit difference): out of order, dropped without an ACK. ADDRESS and broadcast frames skip the
+  check. TI resends an un-ACKed frame every 1.2 s for up to 60 s (50 tries). [TI]
 
 ### 5.6 Handshake
 
 Driven by the calculator; the host only answers. Sequence observed after every USB reset [HW]:
 
-| t      | Dir | Frame                                                                                     | Notes                                                                                                                                |
-|--------|-----|-------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
-| +0     | IN  | ADDR `00` + client ID, `FF -> FF`, opt 00                                                 | arrives immediately after the reset completes                                                                                        |
-|        | OUT | ADDR reply `80`, `FE -> 01`, opt 00                                                       | libnspire sends it twice: once the calculator ignored the first reply and repeated its request ~15 s later; a duplicate does no harm |
-| +5 ms  | IN  | service 8 `01`, `01 -> FE`, opt 01                                                        |                                                                                                                                      |
-|        | OUT | ACK, then service 8 reply `81 03` (opt 00)                                                |                                                                                                                                      |
-| +15 ms | IN  | TIME `00`, opt 00                                                                         |                                                                                                                                      |
-|        | OUT | TIME reply: `80`, u32 seconds since 1970-01-01 UTC, 8 zero bytes, 4 zero bytes (17 bytes) | the link is up after this                                                                                                            |
+| t      | Dir | Frame                                                                                     | Notes                                                                                                                                                                       |
+|--------|-----|-------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| +0     | IN  | ADDR `00` + client ID, `FF -> FF`, opt 00                                                 | arrives immediately after the reset completes                                                                                                                               |
+|        | OUT | ADDR reply `80`, `FE -> 01`, opt 00                                                       | libnspire sends it twice: once the calculator ignored the first reply and repeated its request ~15 s later; a duplicate does no harm                                        |
+| +5 ms  | IN  | service 8 `01`, `01 -> FE`, opt 01                                                        |                                                                                                                                                                             |
+|        | OUT | ACK, then service 8 reply `81 03` (opt 00)                                                |                                                                                                                                                                             |
+| +15 ms | IN  | TIME `00`, opt 00                                                                         |                                                                                                                                                                             |
+|        | OUT | TIME reply: `80`, u32 seconds since 1970-01-01 UTC, 8 zero bytes, 4 zero bytes (17 bytes) | the link is up after this. TI fills bytes 9-12 with the time-zone offset in seconds west of UTC (i32) and 13-16 with a daylight-saving flag (u32); bytes 5-8 stay zero [TI] |
 
 Client ID (64 bytes after the `00` opcode) [HW]:
 
 | Offset | Size     | Content                                                                                                   |
 |--------|----------|-----------------------------------------------------------------------------------------------------------|
-| 0      | 10       | `00 00 00 02 00 00 00 00 00 00` (meaning unknown)                                                         |
+| 0      | 10       | `00 00 00 02 00 00 00 00 00 00`; TI reads byte 0 as an address byte and bytes 7-9 as a 24-bit number [TI] |
 | 10     | 27 + NUL | the device ID string, e.g. `1C40…` (product ID `1C` first); libnspire reads bytes 10-11 as the product ID |
 | 38     | 25       | zeros                                                                                                     |
 | 63     | 1        | `11` (meaning unknown)                                                                                    |
@@ -698,7 +710,8 @@ or provoked another address request, and was removed (commit 7649e3c). [src: lib
 ### 5.9 Keepalive
 
 TI's host stack pings every node with NNSE ECHO and drops nodes that stop answering ("Stream[Idx] Dead"). [src:
-TI webconn] The calculator itself never dropped an idle link in our tests (gaps up to 20 s) [HW]; a host needs
+TI webconn] The ping is one ECHO with ACK requested and the text `you there?` plus NUL; its period was not
+found. TI's Java layer reports every node as responsive. [TI] The calculator itself never dropped an idle link in our tests (gaps up to 20 s) [HW]; a host needs
 no keepalive but can use NNSE ECHO (§5.4) as a cheap liveness check.
 
 ### 5.10 Host state machine (NNSE)
@@ -921,26 +934,28 @@ marked; the CX II-T CAS results are from OS 6.4.0.74.
 
 ### 12.1 Command bytes
 
-| Byte | Name          | Direction                                         | Layout                                                 |
-|------|---------------|---------------------------------------------------|--------------------------------------------------------|
-| `03` | PutFile       | host → dev; also dev → host as the GetFile header | `03 01 <path> [4 size]`                                |
-| `04` | OK / ready    | both                                              | `04`                                                   |
-| `05` | FileContents  | both                                              | `05 <chunk>`                                           |
-| `06` | PutFileEOT    | host → dev                                        | `06 01`; defined by tilibs, never answered, not needed |
-| `07` | GetFile       | host → dev                                        | `07 01 <path>`                                         |
-| `09` | DeleteFile    | host → dev                                        | `09 01 <path>`                                         |
-| `0A` | NewFolder     | host → dev                                        | `0A 03 <path>`                                         |
-| `0B` | DeleteFolder  | host → dev                                        | `0B 03 <path>`                                         |
-| `0C` | CopyFile      | host → dev                                        | `0C 01 <src> <dst>`                                    |
-| `0D` | DirEnumInit   | host → dev                                        | `0D <path>` (no type byte)                             |
-| `0E` | DirEnumNext   | host → dev                                        | `0E`                                                   |
-| `0F` | DirEnumDone   | host → dev                                        | `0F`                                                   |
-| `10` | DirEnumEntry  | dev → host                                        | §12.2                                                  |
-| `20` | Attributes    | both                                              | request `20 01 <path>`, reply §12.3                    |
-| `21` | Rename / move | host → dev                                        | `21 01 <src> <dst>`                                    |
+| Byte | Name          | Direction                                         | Layout                                                                                              |
+|------|---------------|---------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| `02` | ProcessQueue  | both (§12.10)                                     | `02` alone; TI: PROCESS_QUEUE_CMD [TI]                                                              |
+| `03` | PutFile       | host → dev; also dev → host as the GetFile header | `03 01 <path> [4 size]`                                                                             |
+| `04` | OK / ready    | both                                              | `04`                                                                                                |
+| `05` | FileContents  | both                                              | `05 <chunk>`                                                                                        |
+| `06` | PutFileEOT    | host → dev                                        | `06 01`; defined by tilibs, never answered, not needed. TI sends `06` alone as EMPTY_QUEUE_CMD [TI] |
+| `07` | GetFile       | host → dev                                        | `07 01 <path>`                                                                                      |
+| `09` | DeleteFile    | host → dev                                        | `09 01 <path>`                                                                                      |
+| `0A` | NewFolder     | host → dev                                        | `0A 03 <path>`                                                                                      |
+| `0B` | DeleteFolder  | host → dev                                        | `0B 03 <path>`                                                                                      |
+| `0C` | CopyFile      | host → dev                                        | `0C 01 <src> <dst>`                                                                                 |
+| `0D` | DirEnumInit   | host → dev                                        | `0D <path>` (no type byte)                                                                          |
+| `0E` | DirEnumNext   | host → dev                                        | `0E`                                                                                                |
+| `0F` | DirEnumDone   | host → dev                                        | `0F`                                                                                                |
+| `10` | DirEnumEntry  | dev → host                                        | §12.2                                                                                               |
+| `20` | Attributes    | both                                              | request `20 01 <path>`, reply §12.3                                                                 |
+| `21` | Rename / move | host → dev                                        | `21 01 <src> <dst>`                                                                                 |
 
 The byte after the command is an object type: `01` documents, `03` folders [inferred]. An unknown command
-byte gets no reply at all [HW].
+byte gets no reply at all [HW]. TI's names: RQST_TO_SEND_VAR (`03`), RQST_FOR_VAR (`07`), DELETE_VAR, MKDIR,
+RMDIR, COPY, DIR_ENUM_INIT/NEXT/DONE, FILE_ATTR (`20`), RENAME (`21`). [TI]
 
 ### 12.2 Directory listing
 
@@ -1053,6 +1068,8 @@ as unknown. [HW] [inferred]
 - Classic OS 1.x: at most one folder level, names must fit in one 254-byte packet (`FF 07`). [src: hackspire,
   tilibs]
 
+TI's own client refuses a path over 243 bytes or one with a `..` component before it sends anything. [TI]
+
 ### 12.10 Handheld-initiated notification
 
 After every GetFile the handheld opens a session of its own to the **host's** file service, sends one byte
@@ -1063,8 +1080,9 @@ NNSE:     C801:8013 -> 6400:4060  02        then  C801:40DE -> 6400:4060  80 13
 classic:  6401:8000 -> 6400:4060  02        then  6401:40DE -> 6400:4060  80 00
 ```
 
-The device client ID increments per notification (`8010`, `8011`, …). Its meaning is unknown (perhaps "file
-system changed"). [addition 2026-11-18, nspire-sim, from the 2026-11-17 probe logs] [HW] The first `02` came
+The device client ID increments per notification (`8010`, `8011`, …). The byte is PROCESS_QUEUE_CMD: TI's
+host file service hands it to the application as "process the queue", and TI's `TI_NN_SyncProcessQueue`
+sends the same single byte the other way. It starts the transfers a handheld queues for the computer. [TI] [addition 2026-11-18, nspire-sim, from the 2026-11-17 probe logs] [HW] The first `02` came
 8 ms after the host's closing `FF 00` of the GetFile, its disconnect 6 ms later; the second pair 0.12 s or
 1.0 s later (two sessions), queued behind any answer to a request sent meanwhile. The NNSE counter is not
 reset by a USB reset (`8010`-`8012` in one session, `8013`, `8014` in the next); in configuration 2 the first
