@@ -636,6 +636,7 @@ impl<T: Transport> Calculator for Device<T> {
 
 	fn write_file(&mut self, path: &str, data: &[u8], progress: &mut dyn FnMut(Progress)) -> Result<()> {
 		let path = path::validate(path)?;
+		path::refuse_exit_test_mode(path)?;
 		let Ok(size) = u32::try_from(data.len()) else {
 			return Err(Error::Refused(format!(
 				"write {path}: {} bytes exceeds the 4 GiB protocol limit",
@@ -731,6 +732,7 @@ impl<T: Transport> Calculator for Device<T> {
 
 	fn rename(&mut self, from: &str, to: &str) -> Result<()> {
 		let (from, to) = (path::validate(from)?, path::validate(to)?);
+		path::refuse_exit_test_mode(to)?;
 		if from == "/" || to == "/" {
 			return Err(Error::InvalidPath("cannot rename the root folder".into()));
 		}
@@ -758,6 +760,7 @@ impl<T: Transport> Calculator for Device<T> {
 
 	fn copy_file(&mut self, from: &str, to: &str, overwrite: bool) -> Result<()> {
 		let (from, to) = (path::validate(from)?, path::validate(to)?);
+		path::refuse_exit_test_mode(to)?;
 		// The calculator's names may be case-insensitive; copying a file onto itself could destroy it.
 		if path::fold(from) == path::fold(to) {
 			return Err(Error::InvalidPath(format!("copy {from} onto itself")));

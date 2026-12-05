@@ -25,9 +25,6 @@ const JOURNAL: &str = "progress.jsonl";
 const DOCUMENTS: &str = "documents";
 const FORMAT: &str = "nspire-backup";
 const FORMAT_VERSION: u64 = 1;
-/// Copying this document to a calculator ends Press-to-Test; a restore never does it implicitly.
-const EXIT_TEST_MODE: &str = "exit test mode.tns";
-
 fn now() -> u64 {
 	output::unix(SystemTime::now()).unwrap_or(0)
 }
@@ -284,10 +281,10 @@ pub fn restore(ctx: &mut Ctx, dir: &Path, force: bool) -> Result<()> {
 		let path = checked_local(f["path"].as_str().ok_or_else(|| bad("a document has no path"))?)?;
 		let size = f["size"].as_u64().ok_or_else(|| bad("a document has no size"))?;
 		let name = remote::name(path).to_ascii_lowercase();
-		if name == EXIT_TEST_MODE {
+		// The link would refuse it; skipping keeps the rest of the restore going.
+		if nspire_link::path::is_exit_test_mode(&name) {
 			out.warn(format!(
-				"skipped {path}: copying it to a calculator ends Press-to-Test; send it with nspire put if that is \
-				 what you want"
+				"skipped {path}: copying it to a calculator ends Press-to-Test, so nspire never sends it"
 			));
 			continue;
 		}

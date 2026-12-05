@@ -342,6 +342,34 @@ fn names_are_checked_before_sending() {
 }
 
 #[test]
+fn exit_test_mode_is_never_written() {
+	let (sim, mut dev) = connect(Model::NspireCx2TCas.profile());
+	dev.create_dir(T).unwrap();
+	dev.write_file(&format!("{T}/a.tns"), b"a", &mut |_| {}).unwrap();
+	sim.clear_frames();
+	for name in [
+		"Exit Test Mode.tns",
+		"EXIT TEST MODE.tns",
+		"exit_test_mode.tns",
+		"Exit Test Mode",
+	] {
+		let to = format!("{T}/{name}");
+		let refused = |r: nspire_link::Result<()>| matches!(r, Err(Error::Refused(m)) if m.contains("Press-to-Test"));
+		assert!(refused(dev.write_file(&to, b"x", &mut |_| {})), "{name}");
+		assert!(refused(dev.copy_file(&format!("{T}/a.tns"), &to, true)), "{name}");
+		assert!(refused(dev.rename(&format!("{T}/a.tns"), &to)), "{name}");
+	}
+	assert!(sim.frames().is_empty(), "nothing reached the calculator");
+	// Other names, and a folder of that name, still work.
+	dev.write_file(&format!("{T}/Exit Test Mode 2.tns"), b"x", &mut |_| {})
+		.unwrap();
+	dev.create_dir(&format!("{T}/Exit Test Mode")).unwrap();
+	assert!(nspire_link::path::is_exit_test_mode("Exit-Test-Mode.Tns"));
+	assert!(!nspire_link::path::is_exit_test_mode("exit.tns"));
+	assert!(!nspire_link::path::is_exit_test_mode(""));
+}
+
+#[test]
 fn names_ignore_case() {
 	for p in both() {
 		let label = format!("{:?} config {}", p.model, p.usb_config);

@@ -231,10 +231,14 @@ fn put_documents_unchanged() {
 		s.run(&["put", "junk.tns", "/"])
 			.success()
 			.stderr(contains("does not look like a TI-Nspire document"));
-		// Press-to-Test's exit document is sent only when asked for by name, like TI's software does.
+		// Press-to-Test's exit document is never sent, in any spelling.
 		s.write_local("Exit Test Mode.tns", &doc);
-		s.run(&["put", "Exit Test Mode.tns", "/"]).success();
-		assert!(s.calc_exists("/Exit Test Mode.tns"));
+		s.run(&["put", "Exit Test Mode.tns", "/"])
+			.code(1)
+			.stderr(contains("ends Press-to-Test"));
+		s.run(&["put", "Exit Test Mode.tns", "/exit test mode.tns"]).code(1);
+		assert!(!s.calc_exists("/Exit Test Mode.tns"));
+		assert!(!s.calc_exists("/exit test mode.tns"));
 	}
 }
 

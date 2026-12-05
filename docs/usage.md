@@ -48,10 +48,11 @@ the output of `nspire info --json`.
 
 These tools have no Press-to-Test features: they cannot put a calculator into Press-to-Test and have no command to
 take it out. TI lets a computer end Press-to-Test by copying a document named `Exit Test Mode.tns` into the
-Press-to-Test folder or by installing a new OS. `nspire put`, the mount and TI's software through the bridge copy
-such a document only when you do, `nspire os-install` and `nspire os-update` ask before installing, and
-`nspire restore` skips the exit document. A calculator in an exam should never be plugged into a computer, whatever
-the software.
+Press-to-Test folder or by installing a new OS. nspire-link refuses to write, copy or rename a document to that name
+in any spelling, so `nspire`, the mount, `nspired` and every program built on them never send it; the mount answers
+"Operation not permitted". TI's software through the bridge can still send it, as it does on Windows.
+`nspire os-install` and `nspire os-update` ask before installing. A calculator in an exam should never be plugged
+into a computer, whatever the software.
 
 ## Libraries
 

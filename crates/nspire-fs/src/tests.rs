@@ -820,6 +820,43 @@ fn names_the_calculator_refuses() {
 }
 
 #[test]
+fn exit_test_mode_is_never_written() {
+	let fake = Fake::new();
+	fake.put("/a.tns", b"a").put("/Exit Test Mode.tns", b"teacher");
+	let core = fake.core(LONG, false);
+	ino(&core, "/a.tns").unwrap();
+	fake.clear();
+	assert_eq!(
+		core.create(ROOT, os("Exit Test Mode.tns"), false, true).unwrap_err(),
+		Errno::EPERM
+	);
+	assert_eq!(
+		core.create(ROOT, os("exit test mode.tns"), true, true).unwrap_err(),
+		Errno::EPERM
+	);
+	// Renamed or moved over the existing one: refused before anything is sent, so the target is never deleted.
+	assert_eq!(
+		core.rename(ROOT, os("a.tns"), ROOT, os("Exit Test Mode.tns"), false),
+		Err(Errno::EPERM)
+	);
+	cp_in(&core, ROOT, ".goutputstream-AB12CD", b"x").unwrap();
+	assert_eq!(
+		core.rename(ROOT, os(".goutputstream-AB12CD"), ROOT, os("Exit Test Mode.tns"), false),
+		Err(Errno::EPERM)
+	);
+	assert!(
+		fake.calls().iter().all(|c| c.starts_with("list ")),
+		"nothing changed: {:?}",
+		fake.calls()
+	);
+	assert_eq!(fake.file("/Exit Test Mode.tns").unwrap(), b"teacher");
+	// The one on the calculator reads, and shows as read-only.
+	let existing = ino(&core, "/Exit Test Mode.tns").unwrap();
+	assert_eq!(core.getattr(existing).unwrap().perm, 0o444);
+	assert_eq!(cat(&core, existing).unwrap(), b"teacher");
+}
+
+#[test]
 fn renames() {
 	let fake = Fake::new();
 	fake.put("/a.tns", b"a")

@@ -37,7 +37,10 @@ impl FakeDaemon {
 		// Otherwise the CLI skips this daemon and falls back to whatever calculator is plugged in.
 		let socket = dir.path().join(nspired::SOCKET_FILE);
 		let folder = socket.parent().expect("the socket's folder");
-		std::fs::DirBuilder::new().mode(0o700).create(folder).expect("socket folder");
+		std::fs::DirBuilder::new()
+			.mode(0o700)
+			.create(folder)
+			.expect("socket folder");
 		for d in [dir.path(), folder] {
 			nspired::check_private_dir(d).expect("a runtime folder the CLI accepts");
 		}

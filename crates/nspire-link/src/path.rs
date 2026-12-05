@@ -14,6 +14,33 @@ pub(crate) const MAX_REQUEST: usize = 240;
 /// desktop software and Windows, which share these documents.
 pub const FORBIDDEN: &[char] = &[':', '?', '*', '"', '<', '>', '|', '\\'];
 
+/// Whether `name` reads "Exit Test Mode" (with or without `.tns`), ignoring case, spaces and punctuation. TI's
+/// computer software ends Press-to-Test on a handheld by sending a document of that name, so nothing here writes
+/// one: [`crate::Device`] refuses it as a write, copy or rename target.
+pub fn is_exit_test_mode(name: &str) -> bool {
+	let letters: String = name
+		.chars()
+		.filter(|c| c.is_alphanumeric())
+		.flat_map(char::to_lowercase)
+		.collect();
+	let mut stem = letters.as_str();
+	while let Some(s) = stem.strip_suffix("tns") {
+		stem = s;
+	}
+	stem == "exittestmode"
+}
+
+/// `Refused` for a document at the valid path `path` that could end Press-to-Test ([`is_exit_test_mode`]).
+pub(crate) fn refuse_exit_test_mode(path: &str) -> Result<()> {
+	if is_exit_test_mode(name(path)) {
+		return Err(Error::Refused(format!(
+			"{path}: a document of this name ends Press-to-Test (exam mode), so it is never written; end the mode on \
+			 the handheld"
+		)));
+	}
+	Ok(())
+}
+
 /// Validate an absolute calculator path; returns it unchanged. `/` itself is valid.
 pub(crate) fn validate(path: &str) -> Result<&str> {
 	let bad = |why: &str| Err(Error::InvalidPath(format!("{path:?}: {why}")));

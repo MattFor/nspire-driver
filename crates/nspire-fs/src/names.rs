@@ -1,7 +1,7 @@
 //! Which names reach the calculator, which are tools' temporary files kept in memory, and which are refused.
 
 use fuser::Errno;
-use nspire_link::path::{FORBIDDEN, MAX_PATH};
+use nspire_link::path::{FORBIDDEN, MAX_PATH, is_exit_test_mode};
 
 /// Longest scratch-file name (Linux `NAME_MAX`). Scratch files never reach the calculator, so its path limit
 /// does not apply to them.
@@ -41,18 +41,21 @@ fn ends_with_ignore_case(name: &str, suffix: &str) -> bool {
 	name.get(at..).is_some_and(|end| end.eq_ignore_ascii_case(suffix))
 }
 
-/// Whether the calculator accepts a document named `name`: PutFile and Rename answer `FF 15` otherwise, also for
-/// `.TNS` (OS 6.4).
+/// Whether a document named `name` may be written: the calculator answers `FF 15` to PutFile and Rename for other
+/// names, also for `.TNS` (OS 6.4), and nspire-link refuses the name that ends Press-to-Test.
 pub(crate) fn storable(name: &str) -> bool {
-	valid(name) && name.len() > 4 && name.ends_with(".tns")
+	valid(name) && name.len() > 4 && name.ends_with(".tns") && !is_exit_test_mode(name)
 }
 
-/// Class of a new regular file named `name`; `EINVAL` for a name that is neither a document nor scratch.
+/// Class of a new regular file named `name`; `EPERM` for the name that ends Press-to-Test, `EINVAL` for any other
+/// name that is neither a document nor scratch.
 pub(crate) fn file_class(name: &str) -> Result<Class, Errno> {
 	if storable(name) {
 		Ok(Class::Document)
 	} else if valid(name) && scratch(name) {
 		Ok(Class::Scratch)
+	} else if is_exit_test_mode(name) {
+		Err(Errno::EPERM)
 	} else {
 		Err(Errno::EINVAL)
 	}

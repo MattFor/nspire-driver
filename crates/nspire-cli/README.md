@@ -132,8 +132,8 @@ what is verified and TI's licence terms are in `docs/os-updates.md`.
 ### Press-to-Test
 
 TI's software ends Press-to-Test on a handheld by copying a document named `Exit Test Mode.tns` to it. `nspire`
-behaves like TI's software (`put` sends such a document when you name it) but never does it on its own:
-`restore` skips that document with a warning.
+never writes that name, in any spelling (`exit_test_mode.tns`, `EXIT TEST MODE.tns`): `put`, `cp` and `mv` refuse
+it with exit status 1, and `restore` skips it with a warning.
 
 ### JSON output
 

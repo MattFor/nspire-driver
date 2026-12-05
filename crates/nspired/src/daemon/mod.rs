@@ -198,7 +198,10 @@ impl Daemon {
 		// The lock lives here and the socket and the Wine token one folder down: nobody else may be able to plant
 		// or read files in either. The lock stays put, so a daemon from before the socket moved still excludes us.
 		let socket = config.socket();
-		let state = socket.parent().map(Path::to_owned).unwrap_or_else(|| config.runtime_dir.clone());
+		let state = socket
+			.parent()
+			.map(Path::to_owned)
+			.unwrap_or_else(|| config.runtime_dir.clone());
 		debug_assert_eq!(config.token_file().parent(), Some(state.as_path()));
 		for dir in [&config.runtime_dir, &state] {
 			fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
