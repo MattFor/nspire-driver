@@ -53,23 +53,40 @@ pub(crate) fn status_error(code: u8, op: &str, path: &str) -> Error {
 		}
 	};
 	match code {
-		0x02 => Error::StorageFull,
+		// TI: 01 is storage full; 02 is "unknown" for files but storage full for an OS install.
+		0x01 | 0x02 => Error::StorageFull,
 		0x04 => Error::Refused(at("OS installation failed (image corrupted or unsuitable)")),
+		0x06 => Error::Refused(at("calculator out of memory")),
 		0x07 => Error::InvalidPath(at("request too large")),
 		0x09 => Error::NotFound(format!("{path} (parent folder)")),
 		0x0A => Error::NotFound(path.to_owned()),
 		0x0C => Error::IsDirectory(path.to_owned()),
+		0x0D => Error::Refused(at("cancelled on the calculator")),
+		0x0E => Error::Busy(at("the calculator is busy")),
 		0x0F => Error::InvalidPath(at("invalid name")),
 		0x10 => Error::Protocol(at("not listing a directory")),
 		0x12 => Error::AlreadyExists(path.to_owned()),
 		0x13 => Error::InvalidPath(at("path too long")),
-		0x14 => Error::InvalidPath(at("invalid file name")),
+		0x14 => Error::InvalidPath(at("folders nested too deep")),
 		0x15 => Error::InvalidPath(at("wrong extension (only .tns documents can be stored)")),
 		0x16 => Error::InvalidPath(at("forbidden characters in the name")),
 		0x18 => Error::NotEmpty(path.to_owned()),
 		0x20 => Error::Refused(at("OS image type not recognised")),
 		0x80 => Error::Refused(at("anti-downgrade protection refuses this OS version")),
 		_ => Error::Refused(at(&format!("device error 0x{code:02X}"))),
+	}
+}
+
+/// Map an OS-install failure status: TI reads some codes of this service differently from the file codes (§7).
+pub(crate) fn install_error(code: u8) -> Error {
+	let refused = |why: &str| Error::Refused(format!("install OS: {why}"));
+	match code {
+		0x01 => Error::Busy("install OS: the calculator is busy".into()),
+		0x84 => Error::StorageFull,
+		0x08 => refused("battery too low"),
+		0x10 => refused("OS image corrupted or unsuitable"),
+		0x86 => refused("calculator out of memory"),
+		_ => status_error(code, "install OS", ""),
 	}
 }
 
@@ -237,6 +254,15 @@ pub(crate) mod tests {
 			);
 		}
 		assert!(matches!(status_error(0x02, "x", p), Error::StorageFull));
+		// Codes from TI's status table.
+		assert!(matches!(status_error(0x01, "write", p), Error::StorageFull));
+		assert!(matches!(status_error(0x0E, "write", p), Error::Busy(m) if m.contains(p)));
+		assert!(status_error(0x14, "write", p).to_string().contains("too deep"));
+		assert!(matches!(install_error(0x01), Error::Busy(_)));
+		assert!(install_error(0x08).to_string().contains("battery"));
+		assert!(matches!(install_error(0x10), Error::Refused(_)));
+		assert!(matches!(install_error(0x02), Error::StorageFull));
+		assert!(matches!(install_error(0x80), Error::Refused(m) if m.contains("downgrade")));
 		for c in [0x04, 0x20, 0x80] {
 			assert!(matches!(status_error(c, "install OS", ""), Error::Refused(_)));
 		}

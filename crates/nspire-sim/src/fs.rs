@@ -27,7 +27,7 @@ pub mod status {
 	pub const EXISTS: u8 = 0x12;
 	/// Path too long.
 	pub const PATH_TOO_LONG: u8 = 0x13;
-	/// Invalid file name.
+	/// Invalid file name; TI's status table calls it "folders nested too deep".
 	pub const BAD_FILE_NAME: u8 = 0x14;
 	/// Wrong or missing extension; also Copy of a folder.
 	pub const BAD_EXTENSION: u8 = 0x15;

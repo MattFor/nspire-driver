@@ -791,3 +791,18 @@ fn screen_changes_during_a_transfer_are_not_dismissed() {
 	let sim = upload_while_in_use(Model::NspireCx2TCas.profile());
 	assert_eq!((sim.dialog(), sim.keys()), (None, vec![keys::ESC]));
 }
+
+#[test]
+fn a_folder_too_deep_is_reported_as_such() {
+	// Classic OS 1.x allows one folder level; the handheld answers FF 14, TI's "folder depth" error.
+	let os17 = nspire_link::Version {
+		major: 1,
+		minor: 7,
+		patch: 0,
+		build: 2741,
+	};
+	let (_sim, mut dev) = connect(Model::NspireCasClickpad.profile().with_os(os17));
+	dev.create_dir("/A").expect("mkdir");
+	let e = dev.create_dir("/A/B").expect_err("second level");
+	assert!(matches!(&e, Error::InvalidPath(m) if m.contains("too deep")), "{e}");
+}

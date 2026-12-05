@@ -844,7 +844,7 @@ impl<T: Transport> Calculator for Device<T> {
 			let ready = s.recv()?;
 			match (ready.as_slice(), status(&ready)) {
 				([file::OK, ..], _) => {}
-				(_, Some(code)) => return Err(status_error(code, "install OS", "")),
+				(_, Some(code)) => return Err(services::install_error(code)),
 				_ => return Err(unexpected("install OS", "", &ready)),
 			}
 			progress(Progress { done: 0, total });
@@ -870,7 +870,7 @@ impl<T: Transport> Calculator for Device<T> {
 						validated = true;
 						accepted = true;
 					}
-					Some((_, Some(code))) => return Err(status_error(code, "install OS", "")),
+					Some((_, Some(code))) => return Err(services::install_error(code)),
 					Some((d, None)) => debug!("install OS: {} during upload ignored", crate::link::hex(d)),
 				}
 			}
@@ -901,7 +901,7 @@ impl<T: Transport> Calculator for Device<T> {
 						}
 					}
 					(_, Some(OK)) | ([file::OK, ..], _) => {}
-					(_, Some(code)) => return Err(status_error(code, "install OS", "")),
+					(_, Some(code)) => return Err(services::install_error(code)),
 					_ => return Err(unexpected("install OS", "", &d)),
 				}
 			}
