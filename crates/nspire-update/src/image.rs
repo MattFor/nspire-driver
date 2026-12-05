@@ -415,6 +415,24 @@ mod tests {
 	}
 
 	#[test]
+	fn damaged_images_never_panic() {
+		// Downloads and user-chosen files are untrusted: every flipped byte and every cut must end in a result.
+		for good in [
+			fake::cx2(".tcc2", v(6, 4, 0, 74), 300),
+			fake::classic(".tco", v(4, 5, 5, 79), 300),
+		] {
+			for at in 0..good.len() {
+				for bits in [0x01, 0x80, 0xFF] {
+					let mut bad = good.clone();
+					bad[at] ^= bits;
+					let _ = (image_info(&bad), verify_content(&bad));
+				}
+				let _ = (image_info(&good[..at]), verify_content(&good[..at]));
+			}
+		}
+	}
+
+	#[test]
 	fn every_directory_byte_counts() {
 		let data = vec![7u8; 500];
 		let good = fake::zip(&[("a.bin", &data)], 0);
