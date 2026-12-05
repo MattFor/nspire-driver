@@ -58,7 +58,7 @@ pub(crate) struct Lease {
 	pub iface: Interface,
 	send: Mutex<TcpStream>,
 	state: Arc<Mutex<State>>,
-	rx: Option<JoinHandle<()>>,
+	rx: Mutex<Option<JoinHandle<()>>>,
 }
 
 fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
@@ -116,8 +116,23 @@ impl Lease {
 			iface,
 			send: Mutex::new(s),
 			state,
-			rx: Some(rx),
+			rx: Mutex::new(Some(rx)),
 		})
+	}
+
+	/// `WinUsb_Free`: close the connection and wait for the receive thread, which cancels anything still pending.
+	/// Later calls do nothing. Never call it from the receive thread.
+	pub fn close(&self) {
+		lock(&self.state).closing = true;
+		let _ = self
+			.send
+			.lock()
+			.unwrap_or_else(|e| e.into_inner())
+			.shutdown(Shutdown::Both);
+		let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner()).take();
+		if let Some(rx) = rx {
+			let _ = rx.join();
+		}
 	}
 
 	fn send(&self, h: Header, payload: &[u8]) -> io::Result<()> {
@@ -187,18 +202,9 @@ impl Lease {
 	}
 }
 
-/// `WinUsb_Free`: close the connection, wait for the receive thread; anything still pending is cancelled.
 impl Drop for Lease {
 	fn drop(&mut self) {
-		lock(&self.state).closing = true;
-		let _ = self
-			.send
-			.lock()
-			.unwrap_or_else(|e| e.into_inner())
-			.shutdown(Shutdown::Both);
-		if let Some(rx) = self.rx.take() {
-			let _ = rx.join();
-		}
+		self.close();
 	}
 }
 
@@ -377,6 +383,31 @@ pub(crate) mod tests {
 		assert_eq!(rd2_rx.recv_timeout(T).unwrap(), (0, 3, b"new".to_vec()));
 		assert!(rd_rx.try_recv().is_err(), "a completion runs exactly once");
 		drop(lease);
+	}
+
+	#[test]
+	fn close_while_shared_cancels_and_refuses() {
+		let addr = mock(|mut s| {
+			let _read = proto::read_frame(&mut s).unwrap();
+			while proto::read_frame(&mut s).is_ok() {}
+		});
+		let (lost_tx, lost_rx) = mpsc::channel();
+		let lease = Arc::new(Lease::open(addr, TOKEN, soon(), Box::new(move || lost_tx.send(()).unwrap())).unwrap());
+		let (rd, rd_rx) = chan();
+		lease.read(0x81, 64, rd).unwrap();
+		// Another thread still holds the lease, as a ReadPipe racing WinUsb_Free does.
+		let other = Arc::clone(&lease);
+		lease.close();
+		assert_eq!(
+			rd_rx.try_recv().unwrap(),
+			(status::CANCELLED, 0, vec![]),
+			"done before close returns"
+		);
+		let (rd2, _) = chan();
+		assert_eq!(other.read(0x81, 64, rd2), Err(status::DEVICE_NOT_CONNECTED));
+		lease.close();
+		drop(other);
+		assert!(lost_rx.try_recv().is_err(), "closing is not a device loss");
 	}
 
 	#[test]

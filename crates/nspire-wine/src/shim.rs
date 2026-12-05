@@ -4,6 +4,7 @@
 //! Set `NSPIRED_WINE_LOG` to a file (a Unix path starting with `/`, or a Windows path) to log every call.
 #![allow(unsafe_code)]
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fmt;
 use std::fs::{File, OpenOptions};
@@ -11,7 +12,7 @@ use std::io::Write as _;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering, fence};
-use std::sync::{Mutex, Once, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -60,6 +61,17 @@ pub static NSPIRE_WINE_MARKER: [u8; crate::MARKER.len()] = {
 
 /// Handles from a successful `WinUsb_Initialize` not yet freed.
 static OPEN: AtomicUsize = AtomicUsize::new(0);
+/// The live handles: opaque numbers, so a stale or made-up handle finds nothing instead of freed memory, and a
+/// call racing `WinUsb_Free` keeps its lease alive until it returns.
+static LEASES: OnceLock<Mutex<HashMap<usize, Arc<Lease>>>> = OnceLock::new();
+static NEXT_HANDLE: AtomicUsize = AtomicUsize::new(1);
+
+fn leases() -> MutexGuard<'static, HashMap<usize, Arc<Lease>>> {
+	LEASES
+		.get_or_init(Mutex::default)
+		.lock()
+		.unwrap_or_else(|e| e.into_inner())
+}
 /// `WinUsb_Initialize` calls in progress.
 static OPENING: AtomicUsize = AtomicUsize::new(0);
 
@@ -288,13 +300,9 @@ fn fail(err: u32) -> BOOL {
 	FALSE
 }
 
-/// The lease behind a handle.
-///
-/// # Safety
-/// `h` is null or a handle from [`WinUsb_Initialize`] not yet passed to [`WinUsb_Free`] (the WinUSB contract).
-unsafe fn lease<'a>(h: WINUSB_INTERFACE_HANDLE) -> Option<&'a Lease> {
-	// SAFETY: per this function's contract, a non-null `h` points to a live Lease.
-	unsafe { h.cast::<Lease>().as_ref() }
+/// The lease behind a live handle; `None` for null, freed or unknown handles.
+fn lease(h: WINUSB_INTERFACE_HANDLE) -> Option<Arc<Lease>> {
+	leases().get(&h.addr()).cloned()
 }
 
 /// The event of an OVERLAPPED, without the low "no completion port" bit.
@@ -451,9 +459,11 @@ pub unsafe extern "system" fn WinUsb_Initialize(file: HANDLE, out: *mut WINUSB_I
 	let ok = match r {
 		Ok(lease) => {
 			log!("lease granted: {:?}", lease.iface);
+			let id = NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
+			leases().insert(id, Arc::new(lease));
 			OPEN.fetch_add(1, Ordering::SeqCst);
 			// SAFETY: `out` is writable (checked non-null; caller contract).
-			unsafe { *out = Box::into_raw(Box::new(lease)).cast() };
+			unsafe { *out = ptr::without_provenance_mut(id) };
 			TRUE
 		}
 		Err(code) => {
@@ -465,16 +475,17 @@ pub unsafe extern "system" fn WinUsb_Initialize(file: HANDLE, out: *mut WINUSB_I
 	ok
 }
 
-/// `WinUsb_Free`: ends the lease; pending requests complete with `ERROR_OPERATION_ABORTED`.
+/// `WinUsb_Free`: ends the lease; pending requests complete with `ERROR_OPERATION_ABORTED` before it returns.
+/// A null, freed or unknown handle is ignored.
 ///
 /// # Safety
-/// `h` is null or a live handle from [`WinUsb_Initialize`], not used again afterwards.
+/// None beyond the export's signature: the handle is only looked up.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn WinUsb_Free(h: WINUSB_INTERFACE_HANDLE) -> BOOL {
 	log!("WinUsb_Free({h:?})");
-	if !h.is_null() {
-		// SAFETY: `h` came from Box::into_raw in WinUsb_Initialize and is freed exactly once (caller contract).
-		drop(unsafe { Box::from_raw(h.cast::<Lease>()) });
+	let freed = leases().remove(&h.addr());
+	if let Some(lease) = freed {
+		lease.close();
 		OPEN.fetch_sub(1, Ordering::SeqCst);
 	}
 	TRUE
@@ -483,7 +494,7 @@ pub unsafe extern "system" fn WinUsb_Free(h: WINUSB_INTERFACE_HANDLE) -> BOOL {
 /// `WinUsb_QueryInterfaceSettings`: the interface descriptor the daemon reported; only alternate setting 0.
 ///
 /// # Safety
-/// `h` is a live handle; `desc` is null or writable.
+/// `desc` is null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn WinUsb_QueryInterfaceSettings(
 	h: WINUSB_INTERFACE_HANDLE,
@@ -491,8 +502,7 @@ pub unsafe extern "system" fn WinUsb_QueryInterfaceSettings(
 	desc: *mut USB_INTERFACE_DESCRIPTOR,
 ) -> BOOL {
 	log!("WinUsb_QueryInterfaceSettings(alt={alt})");
-	// SAFETY: caller contract.
-	let Some(lease) = (unsafe { lease(h) }) else {
+	let Some(lease) = lease(h) else {
 		return fail(ERROR_INVALID_HANDLE);
 	};
 	if desc.is_null() {
@@ -521,7 +531,7 @@ pub unsafe extern "system" fn WinUsb_QueryInterfaceSettings(
 /// `WinUsb_QueryPipe`: endpoint `index` in descriptor order.
 ///
 /// # Safety
-/// `h` is a live handle; `info` is null or writable.
+/// `info` is null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn WinUsb_QueryPipe(
 	h: WINUSB_INTERFACE_HANDLE,
@@ -530,8 +540,7 @@ pub unsafe extern "system" fn WinUsb_QueryPipe(
 	info: *mut WINUSB_PIPE_INFORMATION,
 ) -> BOOL {
 	log!("WinUsb_QueryPipe(alt={alt}, index={index})");
-	// SAFETY: caller contract.
-	let Some(lease) = (unsafe { lease(h) }) else {
+	let Some(lease) = lease(h) else {
 		return fail(ERROR_INVALID_HANDLE);
 	};
 	if info.is_null() {
@@ -554,7 +563,7 @@ pub unsafe extern "system" fn WinUsb_QueryPipe(
 /// `WinUsb_SetPipePolicy`: validated here, applied by the daemon.
 ///
 /// # Safety
-/// `h` is a live handle; `value` is null or points to `len` readable bytes.
+/// `value` is null or points to `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn WinUsb_SetPipePolicy(
 	h: WINUSB_INTERFACE_HANDLE,
@@ -563,8 +572,7 @@ pub unsafe extern "system" fn WinUsb_SetPipePolicy(
 	len: u32,
 	value: *const c_void,
 ) -> BOOL {
-	// SAFETY: caller contract.
-	let Some(lease) = (unsafe { lease(h) }) else {
+	let Some(lease) = lease(h) else {
 		return fail(ERROR_INVALID_HANDLE);
 	};
 	let known = (policy::SHORT_PACKET_TERMINATE..=policy::RESET_PIPE_ON_RESUME).contains(&kind);
@@ -588,7 +596,7 @@ pub unsafe extern "system" fn WinUsb_SetPipePolicy(
 /// `WinUsb_ReadPipe`: one bulk IN transfer. Overlapped requests always return `ERROR_IO_PENDING`.
 ///
 /// # Safety
-/// `h` is a live handle; `buf` holds `len` bytes; `done` is null or writable; `ov` is null or a valid OVERLAPPED;
+/// `buf` holds `len` bytes; `done` is null or writable; `ov` is null or a valid OVERLAPPED;
 /// `buf` and `ov` stay valid until the request completes.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn WinUsb_ReadPipe(
@@ -600,15 +608,14 @@ pub unsafe extern "system" fn WinUsb_ReadPipe(
 	ov: *mut OVERLAPPED,
 ) -> BOOL {
 	log!("WinUsb_ReadPipe(pipe={pipe:#04x}, len={len}, ov={ov:?})");
-	// SAFETY: caller contract.
-	let Some(lease) = (unsafe { lease(h) }) else {
+	let Some(lease) = lease(h) else {
 		return fail(ERROR_INVALID_HANDLE);
 	};
 	if lease.iface.endpoint(pipe, true).is_none() || (buf.is_null() && len > 0) {
 		return fail(ERROR_INVALID_PARAMETER);
 	}
 	// SAFETY: caller contract, as documented above.
-	unsafe { transfer(lease, pipe, buf, len, false, done, ov) }
+	unsafe { transfer(&lease, pipe, buf, len, false, done, ov) }
 }
 
 /// `WinUsb_WritePipe`: one bulk OUT transfer (the daemon adds the zero-length packet).
@@ -631,15 +638,14 @@ pub unsafe extern "system" fn WinUsb_WritePipe(
 		unsafe { std::slice::from_raw_parts(buf, len as usize) }
 	};
 	log!("WinUsb_WritePipe(pipe={pipe:#04x}, len={len}, ov={ov:?}) {}", hex(head));
-	// SAFETY: caller contract.
-	let Some(lease) = (unsafe { lease(h) }) else {
+	let Some(lease) = lease(h) else {
 		return fail(ERROR_INVALID_HANDLE);
 	};
 	if lease.iface.endpoint(pipe, false).is_none() || (buf.is_null() && len > 0) {
 		return fail(ERROR_INVALID_PARAMETER);
 	}
 	// SAFETY: caller contract, as documented above.
-	unsafe { transfer(lease, pipe, buf, len, true, done, ov) }
+	unsafe { transfer(&lease, pipe, buf, len, true, done, ov) }
 }
 
 /// `WinUsb_GetOverlappedResult`: the result of an overlapped ReadPipe/WritePipe.
@@ -686,12 +692,11 @@ pub unsafe extern "system" fn WinUsb_GetOverlappedResult(
 /// `WinUsb_AbortPipe`: pending requests on `pipe` complete with `ERROR_OPERATION_ABORTED` before it returns.
 ///
 /// # Safety
-/// `h` is a live handle.
+/// None beyond the export's signature: the handle is only looked up.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn WinUsb_AbortPipe(h: WINUSB_INTERFACE_HANDLE, pipe: u8) -> BOOL {
 	log!("WinUsb_AbortPipe(pipe={pipe:#04x})");
-	// SAFETY: caller contract.
-	let Some(lease) = (unsafe { lease(h) }) else {
+	let Some(lease) = lease(h) else {
 		return fail(ERROR_INVALID_HANDLE);
 	};
 	if lease.iface.endpoints.iter().all(|e| e.address != pipe) {
@@ -917,6 +922,16 @@ mod tests {
 			);
 			assert_eq!(n, 512);
 			assert_eq!(WinUsb_Free(h), TRUE);
+			// A freed or made-up handle finds nothing; freeing it again changes nothing.
+			assert_eq!(
+				WinUsb_WritePipe(h, 0x01, buf.as_mut_ptr(), 512, &mut n, ptr::null_mut()),
+				FALSE
+			);
+			assert_eq!(last_error(), ERROR_INVALID_HANDLE);
+			assert_eq!(WinUsb_AbortPipe(ptr::without_provenance_mut(0xdead), 0x81), FALSE);
+			assert_eq!(last_error(), ERROR_INVALID_HANDLE);
+			assert_eq!(WinUsb_Free(h), TRUE);
+			assert_eq!(OPEN.load(Ordering::SeqCst), 0);
 		}
 	}
 }
