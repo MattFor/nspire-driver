@@ -16,3 +16,8 @@ indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
+
+# shfmt reads these; CI passes the same as -i 4 -ci -bn
+[{install,bump-version,*.sh}]
+switch_case_indent = true
+binary_next_line = true
