@@ -162,7 +162,7 @@ The schemas are fixed by the snapshot tests in `tests/snapshots`.
 | 2    | invalid usage or argument                                        |
 | 3    | no calculator found, or `--device` matches none or several       |
 | 4    | permission denied (the udev rule is missing)                     |
-| 5    | the calculator is busy (another program holds it)                |
+| 5    | the calculator is busy (another program holds it, or it says so) |
 | 6    | no such file or folder                                           |
 | 7    | the target already exists (see `--force`)                        |
 | 8    | calculator storage is full                                       |

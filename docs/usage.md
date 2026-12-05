@@ -26,7 +26,8 @@ Then restart `nspired`: the bridge runs whenever a prefix is set up (`nspired --
 TI's software uses a calculator, the mount and other programs get `Busy`. TI's connection stack under Wine has
 completed the handshake with a real CX II-T CAS, read its information, listed its files and followed hotplug through
 the bridge, and TI's licensed window lists the calculator under Connected Handhelds; transfers through that window
-are untested. One calculator at a time.
+are untested. One calculator at a time. To record a session for a bug report, set `NSPIRED_WINE_CAPTURE` to a file
+path before you start `nspired`: it writes every transfer whole, with no root needed.
 Details: [wine-bridge.md](wine-bridge.md).
 
 ## Supported models
@@ -41,7 +42,8 @@ Details: [wine-bridge.md](wine-bridge.md).
 | TI-Nspire CX II-T CAS                         | NNSE         | colour    | `.tcc2`          | hardware and simulator |
 
 Both link framings are an independent pure-Rust implementation, tested against a simulator of every model. Unknown
-product IDs in the Nspire range are tried with a warning. Reports from other models are welcome: open an issue with
+product IDs in the Nspire range are tried with a warning, and identified by the device type they report, from TI's
+own table. Reports from other models are welcome: open an issue with
 the output of `nspire info --json`.
 
 ## Exam mode

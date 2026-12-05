@@ -70,8 +70,8 @@ Older files show the pattern too: `TI-Nspire-6.3.0.119.tcc2`, `.tco2` and `.tct2
 downloaded with TI's desktop software) are the CX II CAS, CX II and CX II-T images. Images are
 not interchangeable: CAS/non-CAS, exact-arithmetic and CX/CX II images are refused by the other models.
 
-TI's Connect app puts the CX II-T at device code 46 (`0x2E`), where `nspire_link::model` guesses product ID `0x1E` for
-it; see "Open points".
+TI's Connect app puts the CX II-T at device code 46 (`0x2E`), and TI's link code gives it device type `0x2E`.
+`nspire_link::model` identifies it by that type and guesses product ID `0x1E` for it; see "Open points".
 
 ## Image formats and integrity
 
@@ -137,8 +137,9 @@ the verified file; `nspire_update::check_image(&image, file_name, &info)` checks
 
 ## Open points
 
-- The CX II-T's device code is 46 (`0x2E`) in TI's Connect app; `nspire_link::model` lists product ID `0x1E` as a guess.
-  No CX II-T was available to read its device information. Mapping is unaffected (the handheld names its extension).
+- The CX II-T's device type is `0x2E` in TI's Connect app and link code; `nspire_link::model` lists product ID `0x1E`
+  as a guess. No CX II-T was available to read its device information. Mapping is unaffected (the handheld names
+  its extension).
 - Whether the CX II-C CAS takes TI's global `.tcc2` or needs a Chinese build is unverified.
 - If TI moves or retires the feed, `os-update` stops with exit status 11 and a hint to download the image from
   education.ti.com and pass it with `--os-file`.
