@@ -1,8 +1,9 @@
 //! [`fuser::Filesystem`] over [`Core`]: unpacks requests, packs replies.
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use fuser::{
@@ -18,6 +19,31 @@ const NAME_LEN: u32 = nspire_link::path::MAX_PATH as u32 - 1;
 
 pub(crate) struct NspireFs {
 	pub(crate) core: Arc<Core>,
+	/// The process that opened each file handle. A child started meanwhile closes its inherited copy at exec,
+	/// and the kernel flushes then too: only the opener's own close may upload a half-written file.
+	pub(crate) openers: Mutex<HashMap<u64, u32>>,
+}
+
+impl NspireFs {
+	fn opened(&self, req: &Request, fh: u64) {
+		if let Some(t) = tgid(req.pid()) {
+			self.openers
+				.lock()
+				.unwrap_or_else(PoisonError::into_inner)
+				.insert(fh, t);
+		}
+	}
+}
+
+/// The process (thread group) of the thread that sent a request; `None` outside our PID namespace.
+fn tgid(pid: u32) -> Option<u32> {
+	if pid == 0 {
+		return None;
+	}
+	let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+	status
+		.lines()
+		.find_map(|l| l.strip_prefix("Tgid:")?.trim().parse().ok())
 }
 
 impl Filesystem for NspireFs {
@@ -121,9 +147,12 @@ impl Filesystem for NspireFs {
 		reply.error(Errno::EPERM);
 	}
 
-	fn open(&self, _req: &Request, ino: INodeNo, flags: OpenFlags, reply: ReplyOpen) {
+	fn open(&self, req: &Request, ino: INodeNo, flags: OpenFlags, reply: ReplyOpen) {
 		match self.core.open(ino.0, flags.acc_mode() != OpenAccMode::O_RDONLY) {
-			Ok(fh) => reply.opened(FileHandle(fh), FopenFlags::empty()),
+			Ok(fh) => {
+				self.opened(req, fh);
+				reply.opened(FileHandle(fh), FopenFlags::empty());
+			}
 			Err(e) => reply.error(e),
 		}
 	}
@@ -163,7 +192,17 @@ impl Filesystem for NspireFs {
 		}
 	}
 
-	fn flush(&self, _req: &Request, _ino: INodeNo, fh: FileHandle, _lock_owner: LockOwner, reply: ReplyEmpty) {
+	fn flush(&self, req: &Request, _ino: INodeNo, fh: FileHandle, _lock_owner: LockOwner, reply: ReplyEmpty) {
+		let opener = self
+			.openers
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+			.get(&fh.0)
+			.copied();
+		if opener.is_some_and(|o| tgid(req.pid()).is_some_and(|t| t != o)) {
+			// Another process closing its copy: the opener's close (or the release) uploads.
+			return reply.ok();
+		}
 		empty(reply, self.core.flush(fh.0));
 	}
 
@@ -177,6 +216,10 @@ impl Filesystem for NspireFs {
 		_flush: bool,
 		reply: ReplyEmpty,
 	) {
+		self.openers
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+			.remove(&fh.0);
 		self.core.release(fh.0);
 		reply.ok();
 	}
@@ -219,7 +262,7 @@ impl Filesystem for NspireFs {
 
 	fn create(
 		&self,
-		_req: &Request,
+		req: &Request,
 		parent: INodeNo,
 		name: &OsStr,
 		_mode: u32,
@@ -229,13 +272,16 @@ impl Filesystem for NspireFs {
 	) {
 		let (excl, trunc) = (flags & libc::O_EXCL != 0, flags & libc::O_TRUNC != 0);
 		match self.core.create(parent.0, name, excl, trunc) {
-			Ok((attr, fh)) => reply.created(
-				&self.core.ttl,
-				&attr,
-				Generation(0),
-				FileHandle(fh),
-				FopenFlags::empty(),
-			),
+			Ok((attr, fh)) => {
+				self.opened(req, fh);
+				reply.created(
+					&self.core.ttl,
+					&attr,
+					Generation(0),
+					FileHandle(fh),
+					FopenFlags::empty(),
+				);
+			}
 			Err(e) => reply.error(e),
 		}
 	}

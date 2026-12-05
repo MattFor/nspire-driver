@@ -63,6 +63,19 @@ fn opts() -> MountOptions {
 	}
 }
 
+/// Whether `cond` holds within five seconds. The kernel sends `release` after `close` returns, so what the last
+/// close of a file does (dropping a document that was never saved) shows a moment later.
+fn eventually(cond: impl Fn() -> bool) -> bool {
+	let end = Instant::now() + Duration::from_secs(5);
+	while !cond() {
+		if Instant::now() > end {
+			return false;
+		}
+		thread::sleep(Duration::from_millis(20));
+	}
+	true
+}
+
 fn data(n: usize) -> Vec<u8> {
 	(0..n).map(|i| (i * 31 + n) as u8).collect()
 }
@@ -433,6 +446,29 @@ fn concurrent_readers() {
 	}
 }
 
+/// A process started while a file is open for writing closes its copy of the handle at exec. That close must not
+/// save the half-written file: after O_TRUNC it would empty the calculator's copy, also on a full calculator.
+#[test]
+fn a_child_closing_an_inherited_handle_saves_nothing() {
+	need_fuse!();
+	for (name, profile) in profiles() {
+		let env = Env::with(&format!("inherit-{name}"), profile, opts(), |sim| {
+			sim.add_file("/keep.tns", b"old").unwrap();
+		});
+		let mut f = File::create(env.p("keep.tns")).unwrap();
+		env.ok("true", &[]);
+		assert_eq!(env.sim.file("/keep.tns").unwrap(), b"old", "{name}");
+		// The writer's own close uploads, from any of its threads.
+		thread::spawn(move || {
+			f.write_all(b"new").unwrap();
+			drop(f);
+		})
+		.join()
+		.unwrap();
+		assert_eq!(env.sim.file("/keep.tns").unwrap(), b"new", "{name}");
+	}
+}
+
 #[test]
 fn full_storage_fails_the_writer() {
 	need_fuse!();
@@ -449,7 +485,7 @@ fn full_storage_fails_the_writer() {
 		assert!(stderr.contains("No space left on device"), "{name}: {stderr}");
 		assert!(env.sim.file("/x.tns").is_none());
 		assert!(
-			!env.p("x.tns").exists(),
+			eventually(|| !env.p("x.tns").exists()),
 			"{name}: a file that was never saved is listed"
 		);
 
@@ -459,8 +495,10 @@ fn full_storage_fails_the_writer() {
 		assert_eq!(errno(&f.sync_all().unwrap_err()), libc::ENOSPC, "{name}");
 		drop(f);
 		assert_eq!(env.sim.file("/keep.tns").unwrap(), b"old");
-		thread::sleep(Duration::from_millis(1100));
-		assert_eq!(fs::read(env.p("keep.tns")).unwrap(), b"old");
+		assert!(
+			eventually(|| fs::read(env.p("keep.tns")).is_ok_and(|d| d == b"old")),
+			"{name}: the unsaved version is still shown"
+		);
 
 		env.sim.clear_faults();
 		env.ok("cp", &[&src.join("x.tns"), &env.dir]);

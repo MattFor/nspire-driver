@@ -100,7 +100,8 @@ fs_name, cache_ttl, show_in_file_managers }`, and `Mount` unmounts on drop or wi
   whether the mounted device uses it (default on: a stray "Document Received" dialog on the handheld is worse).
 - Directory listings cached briefly and invalidated by our own writes; attributes from listings.
 - Writes buffer in memory per open handle and go to the calculator on `flush`/`release` (the protocol only has
-  whole-file writes); `truncate`, `rename`, `mkdir`, `rmdir`, `unlink` map directly; errors map to errno
+  whole-file writes); only a `flush` from the process that opened the handle uploads, never one from a child
+  closing an inherited copy at exec; `truncate`, `rename`, `mkdir`, `rmdir`, `unlink` map directly; errors map to errno
   (`NotFound`→ENOENT, `AlreadyExists`→EEXIST, `NotEmpty`→ENOTEMPTY, `InvalidPath`→EINVAL, `StorageFull`→ENOSPC,
   `Unsupported`→ENOTSUP, `Busy`→EBUSY, transport loss→EIO).
 - `statfs` from device info. Read-only operations never modify the calculator.

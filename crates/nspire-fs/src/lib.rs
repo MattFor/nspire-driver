@@ -43,7 +43,9 @@
 //! registered for `*.tns` (shared-mime-info glob) saves them a download per file.
 //!
 //! **Writing.** Writes go to a copy in memory, uploaded as one whole file when the writer closes the file
-//! (`flush`) or calls `fsync`; `close` and `fsync` return the upload's error: `ENOSPC` when the calculator is
+//! (`flush`) or calls `fsync`. Only the process that opened the file uploads at `close`: a child started
+//! meanwhile closes its inherited copy at exec, which must not save a half-written (after `O_TRUNC`, empty)
+//! file. `close` and `fsync` return the upload's error: `ENOSPC` when the calculator is
 //! full, `EIO` when the link failed, `EBUSY` while TI's software holds the calculator through the Wine bridge.
 //! After a failed upload the folder is listed again, so the mount shows what the calculator kept (the previous
 //! version, when it refused the file for lack of space); a new file whose upload failed disappears when it is
@@ -319,6 +321,7 @@ pub fn mount(calc: SharedCalculator, mountpoint: &Path, opts: MountOptions) -> i
 	));
 	let fs = || fuse::NspireFs {
 		core: Arc::clone(&core),
+		openers: Mutex::default(),
 	};
 	let mut config = Config::default();
 	config.n_threads = Some(THREADS);
