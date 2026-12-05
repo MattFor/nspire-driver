@@ -144,6 +144,8 @@ pub enum Command {
 	},
 
 	/// Press keys on the handheld, by name (esc, home, enter, ctrl_s ...)
+	///
+	/// Keys go 250 ms apart, as TI's software sends them; faster keys can restart the handheld.
 	Key {
 		/// List every key name instead
 		#[arg(long)]
@@ -154,6 +156,8 @@ pub enum Command {
 	},
 
 	/// Type text on the handheld (letters, digits, space, newline and the punctuation on the keypad)
+	///
+	/// One key per character, 250 ms apart: 40 characters take 10 s.
 	Type {
 		/// Text to type; several arguments are joined by spaces
 		#[arg(required = true, value_name = "TEXT")]

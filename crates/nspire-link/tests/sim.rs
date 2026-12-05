@@ -240,6 +240,28 @@ fn file_operations_every_profile() {
 }
 
 #[test]
+fn keys_are_paced_like_ti_on_every_profile() {
+	for p in profiles() {
+		let label = format!("{:?} config {}", p.model, p.usb_config);
+		let (sim, mut dev) = connect(p);
+		let (start, wall) = (sim.now(), std::time::Instant::now());
+		// The burst that restarted a CX II-T: 50 keys in one call.
+		dev.send_keys(&[keys::ONE; 50])
+			.unwrap_or_else(|e| panic!("{label}: {e}"));
+		// The next program to open the handheld presses a key at once.
+		drop(dev);
+		let mut dev = Device::connect_with(sim.reopen().unwrap(), opts()).unwrap();
+		dev.send_key(keys::TWO).unwrap();
+		assert_eq!((sim.key_bursts(), sim.keys().len()), (0, 51), "{label}");
+		assert!(sim.now() - start >= nspire_link::KEY_PAUSE * 50, "{label}");
+		assert!(
+			wall.elapsed() < Duration::from_secs(5),
+			"{label}: the pause must go through Transport::sleep"
+		);
+	}
+}
+
+#[test]
 fn screenshot_keys_echo_every_profile() {
 	for p in profiles() {
 		let label = format!("{:?} config {}", p.model, p.usb_config);

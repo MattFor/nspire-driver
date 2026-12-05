@@ -529,7 +529,15 @@ impl Host {
 		Ok((h[1..].to_vec(), rle))
 	}
 
+	/// Press a key and wait 250 ms before closing the session, as TI's software does.
 	pub fn key(&mut self, key: Key) -> R<()> {
+		self.key_event(key)?;
+		self.drain(Duration::from_millis(250));
+		self.disconnect(0x4042)
+	}
+
+	/// The two packets of a key press, with no pause and no disconnect.
+	pub fn key_event(&mut self, key: Key) -> R<()> {
 		self.send(0x4042, &[0x01, 0x00, 0x00, 0x80])?;
 		let mut ev = vec![0u8; 26];
 		ev[4] = 0x08;
@@ -537,8 +545,7 @@ impl Host {
 		ev[6] = key.ascii;
 		ev[8] = key.scancode;
 		ev[24] = key.modifier;
-		self.send(0x4042, &ev)?;
-		self.disconnect(0x4042)
+		self.send(0x4042, &ev)
 	}
 
 	/// Install an OS image; returns the progress values seen.

@@ -38,6 +38,10 @@ impl Default for Options {
 	}
 }
 
+/// Pause after each key, before its session closes, as TI's software does (it waits 250 ms). One call that sent
+/// 50 keys in 0.55 s made a CX II-T on OS 6.4 leave USB and restart. [`Device`] holds the link while it waits, so
+/// no caller, and no second client of the daemon, can press keys faster than this.
+pub const KEY_PAUSE: Duration = Duration::from_millis(250);
 /// After the last chunk of a PutFile the handheld writes to flash before it answers.
 const PUT_FINAL_TIMEOUT: Duration = Duration::from_secs(30);
 /// OS installation (§2.7).
@@ -349,7 +353,7 @@ impl<T: Transport> Device<T> {
 		})
 	}
 
-	/// Press several keys in order.
+	/// Press several keys in order, [`KEY_PAUSE`] apart.
 	pub fn send_keys(&mut self, keys: &[Key]) -> Result<()> {
 		keys.iter().try_for_each(|&k| self.send_key(k))
 	}
@@ -819,7 +823,10 @@ impl<T: Transport> Calculator for Device<T> {
 			m[6] = key.ascii;
 			m[8] = key.scancode;
 			m[24] = key.modifier;
-			s.send(m)
+			let sent = s.send(m);
+			// Also after a failed send: the key may have reached the handheld.
+			s.link.sleep(KEY_PAUSE);
+			sent
 		})
 	}
 

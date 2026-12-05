@@ -48,7 +48,8 @@ pub trait Calculator: Send {
 	/// Capture the screen.
 	fn screenshot(&mut self) -> Result<Screenshot>;
 
-	/// Press one key on the handheld.
+	/// Press one key on the handheld. [`crate::Device`] then waits [`crate::KEY_PAUSE`] before it does anything
+	/// else: faster keys can restart the handheld.
 	fn send_key(&mut self, key: Key) -> Result<()>;
 
 	/// Send and install an operating system image. The calculator reboots afterwards. Progress covers the

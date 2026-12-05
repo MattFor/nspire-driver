@@ -7,7 +7,7 @@ use nspire_link::{Family, Key, Version};
 
 use crate::classic::SID_DISCONNECT;
 use crate::codec::{NavPacket, put_string, take_string};
-use crate::device::{Device, Dialog, OutKind, RESPONSE_LATENCY, SLOW_LATENCY};
+use crate::device::{Device, Dialog, KEY_GAP, OutKind, REBOOT_TIME, RESPONSE_LATENCY, SLOW_LATENCY};
 use crate::fault::{Fault, Phase};
 use crate::fs::{Entry, components, status::*};
 
@@ -266,6 +266,12 @@ impl Device {
 				scancode: d[8],
 				modifier: d[24],
 			};
+			if self.last_key.is_some_and(|t| self.now < t + KEY_GAP) {
+				self.key_bursts += 1;
+				self.reboot(REBOOT_TIME);
+				return;
+			}
+			self.last_key = Some(self.now);
 			self.keys.push(key);
 			// Esc closes the dialog; Enter picks its focused button (Open/OK), which also closes it.
 			// ponytail: "Open" does not open the document in the simulator.

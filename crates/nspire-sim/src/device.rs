@@ -186,6 +186,9 @@ pub(crate) struct Device {
 	pub(crate) fs: Fs,
 	pub(crate) screen: Screen,
 	pub(crate) keys: Vec<Key>,
+	/// When the last key arrived, and how many keys came sooner than [`KEY_GAP`] after the one before.
+	pub(crate) last_key: Option<Duration>,
+	pub(crate) key_bursts: u32,
 	pub(crate) dialog: Option<Dialog>,
 	/// The next dialog and whether its replacement frame (no dialog) has been shown.
 	pending_dialog: Option<Dialog>,
@@ -216,6 +219,9 @@ pub(crate) const SLOW_LATENCY: Duration = Duration::from_millis(110);
 pub(crate) const RETRANSMIT_INTERVAL: Duration = Duration::from_millis(1230);
 /// Time off the bus after a crash or OS installation (§12.9).
 pub(crate) const REBOOT_TIME: Duration = Duration::from_secs(25);
+/// TI's software waits this long after each key. Keys that came faster (50 in 0.55 s) restarted a CX II-T on OS
+/// 6.4, so a key sooner than this after the previous one restarts the simulated handheld.
+pub(crate) const KEY_GAP: Duration = Duration::from_millis(250);
 /// Non-zero padding bytes seen after CX II frames that are a multiple of 64 bytes.
 const STALE_PADS: [u8; 6] = [0x97, 0x1C, 0x79, 0xCE, 0xDC, 0xF7];
 /// One display frame at 60 Hz: how long a replaced dialog leaves the screen without any dialog (§12.11).
@@ -248,6 +254,8 @@ impl Device {
 			fs: Fs::new(),
 			screen,
 			keys: Vec::new(),
+			last_key: None,
+			key_bursts: 0,
 			dialog: None,
 			pending_dialog: None,
 			dialog_transition: false,
@@ -429,6 +437,7 @@ impl Device {
 		self.device_client = self.profile.device_client_base;
 		self.dialog = None;
 		self.pending_dialog = None;
+		self.last_key = None;
 	}
 
 	/// Unplug now: no return until [`SimCalculator::plug`].
@@ -1002,6 +1011,12 @@ impl SimCalculator {
 	/// Key presses received, oldest first.
 	pub fn keys(&self) -> Vec<Key> {
 		self.lock().keys.clone()
+	}
+
+	/// Keys that arrived less than 250 ms (TI's pause) after the previous key. Each one restarted the handheld,
+	/// as such a burst restarted a real one, and was lost. A host that paces its keys keeps this at 0.
+	pub fn key_bursts(&self) -> u32 {
+		self.lock().key_bursts
 	}
 
 	/// The dialog open on the handheld now, if any. Transfer dialogs appear 180-260 ms after the final

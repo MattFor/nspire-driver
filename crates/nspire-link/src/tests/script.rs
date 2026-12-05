@@ -25,6 +25,8 @@ pub(crate) struct Script {
 	family: Family,
 	steps: VecDeque<Step>,
 	pub writes: Vec<Vec<u8>>,
+	/// Each pause: how many writes came before it, and how long it was. Scripts take no time.
+	pub sleeps: Vec<(usize, Duration)>,
 }
 
 impl Script {
@@ -33,6 +35,7 @@ impl Script {
 			family,
 			steps: steps.into(),
 			writes: Vec::new(),
+			sleeps: Vec::new(),
 		}
 	}
 
@@ -81,6 +84,10 @@ impl Transport for Script {
 			Some(Step::InErr(e)) => Err(e),
 			_ => Err(TransportError::Timeout),
 		}
+	}
+
+	fn sleep(&mut self, d: Duration) {
+		self.sleeps.push((self.writes.len(), d));
 	}
 
 	fn reset(&mut self) -> Result<(), TransportError> {

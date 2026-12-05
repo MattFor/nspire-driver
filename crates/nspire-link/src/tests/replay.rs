@@ -250,8 +250,12 @@ fn nnse_key_press_15_5() {
 		b.steps.push(Step::In(Nnse::calc_ack(4 + i as u16, 0)));
 	}
 	let mut dev = Device::connect_with(b.into_script(), opts()).unwrap();
+	let before = dev.transport().writes.len();
 	dev.send_key(keys::ESC).unwrap();
-	dev.into_transport().done();
+	let t = dev.into_transport();
+	t.done();
+	// TI's pause comes after the key event (second write) and before the disconnect.
+	assert_eq!(t.sleeps, [(before + 2, crate::KEY_PAUSE)]);
 }
 
 #[test]

@@ -46,7 +46,7 @@ pub mod usb;
 mod tests;
 
 pub use calculator::Calculator;
-pub use device::{Device, Options};
+pub use device::{Device, KEY_PAUSE, Options};
 pub use error::{Error, Result};
 pub use link::TimeSource;
 pub use transport::{Family, Transport, TransportError};

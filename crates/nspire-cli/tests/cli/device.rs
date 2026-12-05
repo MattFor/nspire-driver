@@ -61,6 +61,24 @@ fn keys() {
 }
 
 #[test]
+fn keys_are_paced() {
+	let s = Sim::new("cx2tcas");
+	let names = vec!["one"; 20];
+	s.run(&[&["key"], names.as_slice()].concat()).success();
+	s.run(&["type", "x^2+1=0"]).success();
+	assert_eq!(s.keys().len(), 27);
+	let log = s.log();
+	let values = |name: &str| -> Vec<u128> {
+		log.lines()
+			.filter_map(|l| l.strip_prefix(name)?.trim().parse().ok())
+			.collect()
+	};
+	assert_eq!(values("key-bursts "), [0, 0], "no key came faster than TI's pause");
+	let ms = values("sim-ms ");
+	assert!(ms[0] >= 20 * 250 && ms[1] >= 7 * 250, "{ms:?}");
+}
+
+#[test]
 fn type_text() {
 	for model in MODELS {
 		let s = Sim::new(model);

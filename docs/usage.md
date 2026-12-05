@@ -11,6 +11,10 @@ opens the calculator directly. The calculator stores only `.tns` documents, and 
 document from the mount downloads all of it. Where calculators are mounted (and why Dolphin shows a plain folder),
 `--mount-dir`, notifications and the socket protocol are in the [daemon README](../crates/nspired/README.md).
 
+## Key presses
+
+Keys go 250 ms apart, as TI's software sends them, from every program and every daemon client together: a burst of 50 keys in half a second restarted a CX II-T, and 200 characters now take 50 s.
+
 ## TI's software under Wine
 
 Wine has no working WinUSB, so TI's software cannot see a calculator on its own. The bridge is a replacement

@@ -373,6 +373,36 @@ fn new_folder_crash_reboots_the_handheld() {
 }
 
 #[test]
+fn a_key_burst_restarts_the_handheld() {
+	for profile in [Profile::cx2_t_cas(), Model::NspireCx.profile()] {
+		let label = format!("{:?}", profile.model);
+		let mut h = Host::connect(profile);
+		// Paced like TI's software: no burst.
+		h.key(keys::ONE).expect("key");
+		h.key(keys::TWO).expect("key");
+		assert_eq!((h.sim.key_bursts(), h.sim.keys().len()), (0, 2), "{label}");
+		// A key 100 ms after the previous one, in the same session: the handheld restarts and loses it.
+		h.key_event(keys::THREE).expect("key");
+		h.drain(Duration::from_millis(100));
+		let r = h.key_event(keys::FOUR);
+		assert!(
+			matches!(r, Err(HostError::Disconnected | HostError::Timeout)),
+			"{label}: {r:?}"
+		);
+		assert_eq!(h.sim.key_bursts(), 1, "{label}");
+		assert_eq!(h.sim.keys(), [keys::ONE, keys::TWO, keys::THREE], "{label}");
+		assert_eq!(h.sim.reboot_count(), 1, "{label}");
+		assert!(!h.sim.is_present(), "{label}");
+		// Back after the reboot, the next key is not a burst.
+		h.sim.advance(Duration::from_secs(26));
+		let mut h2 = Host::new(h.sim.reopen().expect("reopen"));
+		h2.handshake().expect("handshake");
+		h2.key(keys::FIVE).expect("key");
+		assert_eq!(h.sim.key_bursts(), 1, "{label}");
+	}
+}
+
+#[test]
 fn os_install_refusals_and_bad_images() {
 	let mut h = Host::connect(Profile::cx2_t_cas());
 	let v = Version::default();

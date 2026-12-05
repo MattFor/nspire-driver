@@ -170,6 +170,32 @@ fn concurrent_clients_are_serialised() {
 }
 
 #[test]
+fn keys_from_two_clients_are_paced_together() {
+	let h = Harness::start();
+	let (sim, id) = h.attach(Model::NspireCx2TCas);
+	h.ready(id);
+	let start = sim.now();
+	let socket = h.socket();
+	let workers: Vec<_> = [keys::ONE, keys::TWO]
+		.into_iter()
+		.map(|k| {
+			let socket = socket.clone();
+			thread::spawn(move || {
+				let mut c = Client::open(&socket, &Selector::Any).unwrap();
+				for _ in 0..15 {
+					c.send_key(k).unwrap();
+				}
+			})
+		})
+		.collect();
+	for w in workers {
+		w.join().unwrap();
+	}
+	assert_eq!((sim.key_bursts(), sim.keys().len()), (0, 30));
+	assert!(sim.now() - start >= nspire_link::KEY_PAUSE * 29);
+}
+
+#[test]
 fn several_calculators_by_selector() {
 	let h = Harness::start();
 	let (a, ia) = h.attach(Model::NspireCx2TCas);

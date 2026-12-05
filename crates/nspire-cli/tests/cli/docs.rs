@@ -100,7 +100,7 @@ fn cat_calculator_documents() {
 			"Homework\nLine one\nLine two"
 		);
 		// The download dialog is closed afterwards.
-		assert!(s.log().trim_end().ends_with("os-installs 0"));
+		assert!(s.log().lines().any(|l| l == "os-installs 0"));
 		assert!(!s.log().contains("dialog Document"), "{}", s.log());
 	}
 }

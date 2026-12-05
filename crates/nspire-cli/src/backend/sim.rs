@@ -8,7 +8,8 @@
 //!   `unplug-screenshot`, `unplug-os`, `unplug-after=<bytes>`, `permission-denied`, `busy`,
 //!   `refuse-os=<status byte>`, `swap` (every open after the first finds another calculator ID at the port).
 //! - `NSPIRE_SIM_LOG=<file>`: when the command ends, append what the handheld saw (`key <ascii> <scancode>
-//!   <modifier>`, `dialog <open dialog or none>`, `os-installs <n>`).
+//!   <modifier>`, `dialog <open dialog or none>`, `os-installs <n>`, `key-bursts <n>` for keys that came too
+//!   fast, `sim-ms <n>` for the simulated time that passed).
 
 use std::ffi::OsString;
 use std::fs;
@@ -243,6 +244,8 @@ fn write_log(sim: &SimCalculator, path: &Path) -> Result<()> {
 		None => log.push_str("dialog none\n"),
 	}
 	log.push_str(&format!("os-installs {}\n", sim.installed_os_images().len()));
+	log.push_str(&format!("key-bursts {}\n", sim.key_bursts()));
+	log.push_str(&format!("sim-ms {}\n", sim.now().as_millis()));
 	fs::OpenOptions::new()
 		.create(true)
 		.append(true)
