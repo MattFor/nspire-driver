@@ -221,10 +221,13 @@ fn entry_at(zip: &[u8], at: usize) -> Result<Option<(Entry<'_>, usize)>, String>
 	Ok(Some((entry, end)))
 }
 
+/// Largest entry inflated from an image: TI's whole images are under 64 MiB, and a header may claim up to 4 GiB.
+const MAX_INFLATE: usize = 64 << 20;
+
 fn content<'a>(e: &Entry<'a>) -> Result<Cow<'a, [u8]>, String> {
 	match e.method {
 		0 => Ok(Cow::Borrowed(e.data)),
-		8 => miniz_oxide::inflate::decompress_to_vec_with_limit(e.data, e.size)
+		8 => miniz_oxide::inflate::decompress_to_vec_with_limit(e.data, e.size.min(MAX_INFLATE))
 			.map(Cow::Owned)
 			.map_err(|_| format!("{} inside the image does not decompress", e.name)),
 		m => Err(format!("{}: unknown compression method {m}", e.name)),
@@ -430,6 +433,19 @@ mod tests {
 				let _ = (image_info(&good[..at]), verify_content(&good[..at]));
 			}
 		}
+	}
+
+	#[test]
+	fn inflating_stops_at_the_cap() {
+		let bomb = miniz_oxide::deflate::compress_to_vec(&vec![0u8; MAX_INFLATE + 1], 6);
+		let e = Entry {
+			name: "TI-Nspire.img",
+			method: 8,
+			crc: 0,
+			size: u32::MAX as usize,
+			data: &bomb,
+		};
+		assert!(content(&e).is_err());
 	}
 
 	#[test]
