@@ -236,11 +236,12 @@ impl Profile {
 			NspireCasClickpad | NspireCasTouchpad => (0x0C, 0x0E, true, "TI-Nspire CAS", ".tnc"),
 			NspireCx | NspireCxC => (0x10, 0x1F, false, "TI-Nspire CX", ".tco"),
 			NspireCxCas | NspireCxCasC => (0x0F, 0x0F, true, "TI-Nspire CX CAS", ".tcc"),
-			NspireCmC => (0x12, 0x1F, false, "TI-Nspire CM", ".tmo"),
-			NspireCmCasC => (0x11, 0x0F, true, "TI-Nspire CM CAS", ".tmc"),
+			// HW types from TI's device type table (protocol.md §2.2).
+			NspireCmC => (0x12, 0x20, false, "TI-Nspire CM", ".tmo"),
+			NspireCmCasC => (0x11, 0x10, true, "TI-Nspire CM CAS", ".tmc"),
 			NspireCx2 => (0x1D, 0x1D, false, "TI-Nspire CX II", ".tco2"),
 			NspireCx2Cas | NspireCx2TCas | NspireCx2CCas => (0x1C, 0x1C, true, "TI-Nspire CX II CAS", ".tcc2"),
-			NspireCx2T => (0x1E, 0x1E, false, "TI-Nspire CX II-T", ".tct2"),
+			NspireCx2T => (0x1E, 0x2E, false, "TI-Nspire CX II-T", ".tct2"),
 		};
 		let grey = matches!(
 			model,

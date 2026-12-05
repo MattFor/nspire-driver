@@ -11,6 +11,7 @@ Every fact carries a marker:
 | **[HW-c2]**    | verified on the same handheld in USB **configuration 2**, where it speaks the classic (pre-CX II) framing (§2.5). This is the classic protocol as implemented by OS 6.4; genuine classic hardware (PID `0xE012`) was not available |
 | **[src: X]**   | taken from source X (§16); not re-checked on hardware                                                                                                                                                                              |
 | **[inferred]** | our reading of the evidence; a hypothesis                                                                                                                                                                                          |
+| **[TI]**       | NEW: read from TI's own link code by static analysis (TI-Nspire CX CAS Student Software 6.3.0.119 for Windows: `navnet.jar`, `navnet.dll`, `nwb_nspire_connector.dll`); not yet re-checked on hardware                             |
 
 Hex is written `0x1234` in prose and as space-separated bytes in dumps. Multi-byte integers on the wire are
 **big-endian** unless a field says otherwise (the only little-endian data are screenshot pixels). The
@@ -95,31 +96,33 @@ exists. Models within a family are told apart from device information (§9). [in
 "Product ID" is the model byte of the factory data; it is also the first two hex digits of the device ID
 string that device info returns (§9.2). "HW type" is byte 64 of device-info record `01` (§9.2).
 
-| Model                                                                    | Sold      | USB PID  | Framing      | Product ID      | HW type                          | CAS      | LCD     | Screenshot pixels | OS image        | Evidence                                 |
-|--------------------------------------------------------------------------|-----------|----------|--------------|-----------------|----------------------------------|----------|---------|-------------------|-----------------|------------------------------------------|
-| TI-Nspire (Clickpad, from 2010 Touchpad keypad)                          | 2007-2011 | `0xE012` | classic      | `0x0E`          | `0x1E`                           | no       | 320×240 | 4-bit grey        | `.tno`          | [src: hackspire, libnspire, TI KB 29430] |
-| TI-Nspire CAS (Clickpad, later Touchpad)                                 | 2007-2011 | `0xE012` | classic      | `0x0C`          | `0x0E`                           | yes      | 320×240 | 4-bit grey        | `.tnc`          | same                                     |
-| TI-Nspire CX                                                             | 2011-2019 | `0xE012` | classic      | `0x10`          | `0x1F`                           | no       | 320×240 | RGB565 LE         | `.tco`          | same                                     |
-| TI-Nspire CX CAS                                                         | 2011-2019 | `0xE012` | classic      | `0x0F`          | `0x0F`                           | yes      | 320×240 | RGB565 LE         | `.tcc`          | same                                     |
-| TI-Nspire CX-C / CX CAS-C (China: CX hardware, Chinese default language) | 2012-     | `0xE012` | classic      | as CX / CX CAS  | as CX / CX CAS                   | no / yes | 320×240 | RGB565 LE         | as CX / CX CAS  | [src: hackspire NAND layout] [inferred]  |
-| TI-Nspire CM-C / CM-C CAS (China, reduced CX)                            | 2012-     | `0xE012` | classic      | `0x12` / `0x11` | unknown (likely `0x1F` / `0x0F`) | no / yes | 320×240 | RGB565 LE         | `.tmo` / `.tmc` | [src: hackspire, Firebird]               |
-| TI-Nspire CX II                                                          | 2019-     | `0xE022` | NNSE (cfg 1) | `0x1D`          | unknown (likely `0x1D`)          | no       | 320×240 | RGB565 LE         | `.tco2`         | [src: hackspire, TI docs]                |
-| TI-Nspire CX II CAS                                                      | 2019-     | `0xE022` | NNSE (cfg 1) | `0x1C`          | unknown (likely `0x1C`)          | yes      | 320×240 | RGB565 LE         | `.tcc2`         | same                                     |
-| TI-Nspire CX II-T (Europe, "exact arithmetic")                           | 2019-     | `0xE022` | NNSE (cfg 1) | `0x1E`          | unknown (likely `0x1E`)          | no       | 320×240 | RGB565 LE         | `.tct2`         | same                                     |
-| TI-Nspire CX II-T CAS (Europe)                                           | 2019-     | `0xE022` | NNSE (cfg 1) | `0x1C`          | `0x1C`                           | yes      | 320×240 | RGB565 LE         | `.tcc2`         | [HW]                                     |
-| TI-Nspire CX II-C CAS (China)                                            | 2019-     | `0xE022` | NNSE (cfg 1) | unknown         | unknown                          | yes      | 320×240 | RGB565 LE         | `.tcc2`         | [src: TI docs]                           |
-| TI-Nspire Lab Cradle / Datatracker Cradle                                | 2009-     | `0xE01C` | unknown      | `0x0D`          | –                                | –        | –       | –                 | –               | [src: usb.ids, hackspire]                |
-| TI-Nspire CX Navigator Access Point                                      | 2011-     | `0xE01E` | unknown      | –               | –                                | –        | –       | –                 | –               | [src: usb.ids]                           |
-| TI-Navigator Network Bridge                                              |           | `0xE013` | unknown      | –               | –                                | –        | –       | –                 | –               | [src: usb.ids]                           |
+| Model                                                                    | Sold      | USB PID  | Framing      | Product ID      | HW type              | CAS      | LCD     | Screenshot pixels | OS image        | Evidence                                 |
+|--------------------------------------------------------------------------|-----------|----------|--------------|-----------------|----------------------|----------|---------|-------------------|-----------------|------------------------------------------|
+| TI-Nspire (Clickpad, from 2010 Touchpad keypad)                          | 2007-2011 | `0xE012` | classic      | `0x0E`          | `0x1E`               | no       | 320×240 | 4-bit grey        | `.tno`          | [src: hackspire, libnspire, TI KB 29430] |
+| TI-Nspire CAS (Clickpad, later Touchpad)                                 | 2007-2011 | `0xE012` | classic      | `0x0C`          | `0x0E`               | yes      | 320×240 | 4-bit grey        | `.tnc`          | same                                     |
+| TI-Nspire CX                                                             | 2011-2019 | `0xE012` | classic      | `0x10`          | `0x1F`               | no       | 320×240 | RGB565 LE         | `.tco`          | same                                     |
+| TI-Nspire CX CAS                                                         | 2011-2019 | `0xE012` | classic      | `0x0F`          | `0x0F`               | yes      | 320×240 | RGB565 LE         | `.tcc`          | same                                     |
+| TI-Nspire CX-C / CX CAS-C (China: CX hardware, Chinese default language) | 2012-     | `0xE012` | classic      | as CX / CX CAS  | as CX / CX CAS       | no / yes | 320×240 | RGB565 LE         | as CX / CX CAS  | [src: hackspire NAND layout] [inferred]  |
+| TI-Nspire CM-C / CM-C CAS (China, reduced CX)                            | 2012-     | `0xE012` | classic      | `0x12` / `0x11` | `0x20` / `0x10` [TI] | no / yes | 320×240 | RGB565 LE         | `.tmo` / `.tmc` | [src: hackspire, Firebird]               |
+| TI-Nspire CX II                                                          | 2019-     | `0xE022` | NNSE (cfg 1) | `0x1D`          | `0x1D` [TI]          | no       | 320×240 | RGB565 LE         | `.tco2`         | [src: hackspire, TI docs]                |
+| TI-Nspire CX II CAS                                                      | 2019-     | `0xE022` | NNSE (cfg 1) | `0x1C`          | `0x1C` [TI]          | yes      | 320×240 | RGB565 LE         | `.tcc2`         | same                                     |
+| TI-Nspire CX II-T (Europe, "exact arithmetic")                           | 2019-     | `0xE022` | NNSE (cfg 1) | `0x1E`          | `0x2E` [TI]          | no       | 320×240 | RGB565 LE         | `.tct2`         | same                                     |
+| TI-Nspire CX II-T CAS (Europe)                                           | 2019-     | `0xE022` | NNSE (cfg 1) | `0x1C`          | `0x1C`               | yes      | 320×240 | RGB565 LE         | `.tcc2`         | [HW]                                     |
+| TI-Nspire CX II-C CAS (China)                                            | 2019-     | `0xE022` | NNSE (cfg 1) | unknown         | unknown              | yes      | 320×240 | RGB565 LE         | `.tcc2`         | [src: TI docs]                           |
+| TI-Nspire Lab Cradle / Datatracker Cradle                                | 2009-     | `0xE01C` | unknown      | `0x0D`          | –                    | –        | –       | –                 | –               | [src: usb.ids, hackspire]                |
+| TI-Nspire CX Navigator Access Point                                      | 2011-     | `0xE01E` | unknown      | –               | –                    | –        | –       | –                 | –               | [src: usb.ids]                           |
+| TI-Navigator Network Bridge                                              |           | `0xE013` | unknown      | –               | –                    | –        | –       | –                 | –               | [src: usb.ids]                           |
 
 Notes:
 
 - The CX II-T CAS reports product name "TI-Nspire CX II CAS", OS extension `.tcc2`, product ID and HW type
   `0x1C`: on the link it is indistinguishable from a CX II CAS. [HW]
-- HW type: for the classic generation libnspire and hackspire give `0x0E` (CAS), `0x1E` (non-CAS), `0x0F` (CX
-  CAS), `0x1F` (CX non-CAS) (low nibble = generation, high nibble 0 = CAS); for the CX II it equals the product
-  ID on the one unit tested. Do not depend on it: decide CAS from the product name (device info `02` contains
-  "CAS"), colour from the LCD bits per pixel, CX II from the USB PID. [inferred]
+- HW type: TI's device type table has `0x0D` data collection cradle, `0x0E` CAS, `0x1E` non-CAS, `0x0F` CX
+  CAS, `0x1F` CX, `0x10` CM CAS, `0x20` CM, `0x1C` CX II CAS, `0x1D` CX II, `0x2E` CX II-T (TI's name
+  "exact"). Student Software 6.3 accepts only the colour models and the cradle, not `0x0E`/`0x1E`. [TI] The
+  CX II-T CAS reports `0x1C` [HW]: so `0x2E` is the non-CAS CX II-T. The driver decides from the product ID
+  first and uses the HW type only when the product ID is unknown. Decide CAS from the product name (device
+  info `02` contains "CAS"), colour from the LCD bits per pixel, CX II from the USB PID. [inferred]
 - Every model stores documents as `.tns`; the handheld reports both extensions itself (device info `03`).
 - The Touchpad keypad changed nothing on the link. [src: hackspire]
 - The CX II's LCD panel is physically portrait; the screenshot service still delivers 320 pixels wide by 240

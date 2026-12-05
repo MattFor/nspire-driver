@@ -241,7 +241,7 @@ pub const MODELS: &[Model] = &[
 	model(
 		"TI-Nspire CM-C",
 		Some(0x12),
-		None,
+		Some(0x20),
 		false,
 		Family::Classic,
 		Screen::Rgb565,
@@ -250,7 +250,7 @@ pub const MODELS: &[Model] = &[
 	model(
 		"TI-Nspire CM-C CAS",
 		Some(0x11),
-		None,
+		Some(0x10),
 		true,
 		Family::Classic,
 		Screen::Rgb565,
@@ -259,7 +259,7 @@ pub const MODELS: &[Model] = &[
 	model(
 		"TI-Nspire CX II",
 		Some(0x1D),
-		None,
+		Some(0x1D),
 		false,
 		Family::CxII,
 		Screen::Rgb565,
@@ -277,7 +277,7 @@ pub const MODELS: &[Model] = &[
 	model(
 		"TI-Nspire CX II-T",
 		Some(0x1E),
-		None,
+		Some(0x2E),
 		false,
 		Family::CxII,
 		Screen::Rgb565,
@@ -296,18 +296,13 @@ pub fn product_id_of(device_id: &str) -> Option<u8> {
 }
 
 /// Identify a model from what device information reports. The product ID decides when known; otherwise the
-/// classic HW type, then the product name ("CAS") and framing. `None` if nothing matches.
+/// HW type of that framing, then the product name ("CAS"). `None` if nothing matches.
 pub fn identify(product_id: Option<u8>, hw_type: u8, name: &str, family: Family) -> Option<&'static Model> {
 	if let Some(m) = product_id.and_then(by_product_id) {
 		return Some(m);
 	}
 	let cas = name.contains("CAS");
-	let found = match family {
-		Family::Classic => MODELS
-			.iter()
-			.find(|m| m.family == Family::Classic && m.hw_type == Some(hw_type)),
-		Family::CxII => None,
-	};
+	let found = MODELS.iter().find(|m| m.family == family && m.hw_type == Some(hw_type));
 	found.or_else(|| {
 		let wanted = match (family, cas, name.contains("CX")) {
 			(Family::CxII, true, _) => "TI-Nspire CX II CAS",
@@ -368,6 +363,11 @@ mod tests {
 			identify(None, 0x55, "TI-Nspire CX II", Family::CxII).map(|m| m.name),
 			Some("TI-Nspire CX II")
 		);
+		// TI's device type codes identify a model whose product ID is unknown.
+		let cx2t = identify(None, 0x2E, "TI-Nspire CX II-T", Family::CxII).map(|m| m.name);
+		assert_eq!(cx2t, Some("TI-Nspire CX II-T"));
+		let cm = identify(None, 0x20, "TI-Nspire CM", Family::Classic).map(|m| m.name);
+		assert_eq!(cm, Some("TI-Nspire CM-C"));
 		assert_eq!(identify(None, 0x55, "?", Family::Classic), None);
 		assert_eq!(MODELS.iter().filter(|m| m.screen == Screen::Grey4).count(), 2);
 	}
