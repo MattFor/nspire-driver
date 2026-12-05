@@ -67,7 +67,7 @@ does the same through its own table keyed by the device code it reads (`28` → 
 | TI-Nspire, Clickpad / Touchpad               | `.tno`                                              | `.tno`                                 | **not served**                                                                                |
 
 Older files show the pattern too: `TI-Nspire-6.3.0.119.tcc2`, `.tco2` and `.tct2` (three different builds of 6.3.0.119,
-in `~/documents/ti-nspire-cx/downloads/` on the development PC) are the CX II CAS, CX II and CX II-T images. Images are
+downloaded with TI's desktop software) are the CX II CAS, CX II and CX II-T images. Images are
 not interchangeable: CAS/non-CAS, exact-arithmetic and CX/CX II images are refused by the other models.
 
 TI's Connect app puts the CX II-T at device code 46 (`0x2E`), where `nspire_link::model` guesses product ID `0x1E` for

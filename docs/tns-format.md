@@ -16,7 +16,7 @@ Every fact carries a marker:
 | **[HW]**         | verified on a CX II-T CAS with OS 6.4.0.74 ([§8.7](#87-hardware-results))                                                                                        |
 | **[TI]**         | seen in documents saved by TI-Nspire CX CAS Student Software 6.3.0.119 on 2026-11-28, built one change at a time and compared (the observed corpus, below)       |
 
-Sample corpus (2026-11-17), 20 distinct documents: 10 from `~/documents/ti-nspire-cx` (TI's PyLib modules,
+Sample corpus (2026-11-17), 20 distinct documents: 10 from the documents folder of TI's desktop software (TI's PyLib modules,
 MyLib libraries, the Stopwatch widget, _Getting Started_ and _Getting Started Python_; the folder holds 8 more
 byte-identical copies) and 10 read from a TI-Nspire CX II CAS on OS 6.4.0.74 (`Playground.tns` and documents
 in `/Tools`, `/Guides`). They were written by TI desktop software 3.6 to 6.0.3 and by handhelds on OS 3.2 to
