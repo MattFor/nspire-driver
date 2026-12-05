@@ -713,6 +713,8 @@ formatEntry with `fst="1"` (bold) around the typed text in the default entry:
 **Text formats [TI].** One formatEntry per distinct combination, referenced by `idK`; entry 0 is the default
 (`tc="1"`, `fc="268435199"`, `fs="11"`, `fn0="TI-Nspire Sans"`).
 
+- `tc` of entry 0 is `1` in all 42 documents TI 6.3 saved in the observed corpus; older documents (a `0500`
+  document from the handheld) write `0`. Both show black text **[files]**.
 - `fst`: bold 1, italic 2, both 3. `feun`, `fest`, `fesub`, `fesup` are `1` when set; setting subscript clears
   superscript.
 - `fs` is the point size from the size list (`7`, `9`, `10`, `11`, `12`, `16`, `24`); A+ and A− step through that
