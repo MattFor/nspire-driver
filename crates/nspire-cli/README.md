@@ -156,7 +156,7 @@ The schemas are fixed by the snapshot tests in `tests/snapshots`.
 ### Exit status
 
 | Code | Meaning                                                          |
-| ---- | ---------------------------------------------------------------- |
+|------|------------------------------------------------------------------|
 | 0    | success                                                          |
 | 1    | failure (refused by the calculator, protocol or local I/O error) |
 | 2    | invalid usage or argument                                        |

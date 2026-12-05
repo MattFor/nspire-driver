@@ -52,7 +52,7 @@ that option and `fusermount3` records it in `/run/mount/utab`. Tested with GLib 
 Thunar 4.20 on a real FUSE mount, with `gio mount -l`, a GIO volume-monitor query and Thunar on Xvfb:
 
 | Mount point                                            | gvfs monitor (Thunar, Nautilus with gvfs) | GLib's own monitor (no gvfs) |
-| ------------------------------------------------------ | ----------------------------------------- | ---------------------------- |
+|--------------------------------------------------------|-------------------------------------------|------------------------------|
 | `$XDG_RUNTIME_DIR/nspire/<name>`, marked `x-gvfs-show` | listed                                    | not listed                   |
 | `~/nspire/<name>`                                      | listed                                    | listed                       |
 | a dot-folder, or elsewhere unmarked                    | not listed                                | not listed                   |
@@ -77,7 +77,7 @@ raw bytes (at most 256 MiB).
   variant and `transport` the `TransportError` variant.
 
 | Op                                        | Arguments                                 | Result                                                                                                                                                                   |
-| ----------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+|-------------------------------------------|-------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `devices`                                 |                                           | list of device summaries (below)                                                                                                                                         |
 | `info`                                    |                                           | device info; versions as `"6.4.0.74"`                                                                                                                                    |
 | `list_dir`, `stat`                        | `path`                                    | entries `{name, kind: "file"/"directory", size, modified: unix seconds or null}`                                                                                         |

@@ -6,7 +6,7 @@ write a host implementation and a device simulator from this file alone.
 Every fact carries a marker:
 
 | Marker         | Meaning                                                                                                                                                                                                                            |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **[HW]**       | verified on hardware: TI-Nspire CX II-T CAS, USB `0451:e022`, OS 6.4.0.74, boot2 6.2.0.7, on 2026-11-17, USB configuration 1 (NNSE)                                                                                                |
 | **[HW-c2]**    | verified on the same handheld in USB **configuration 2**, where it speaks the classic (pre-CX II) framing (§2.5). This is the classic protocol as implemented by OS 6.4; genuine classic hardware (PID `0xE012`) was not available |
 | **[src: X]**   | taken from source X (§16); not re-checked on hardware                                                                                                                                                                              |
@@ -73,7 +73,7 @@ handheld's device ID (serial) is replaced with zeros in every dump, and the affe
 Vendor ID `0x0451` (Texas Instruments) for all of them. [src: usb.ids, libnspire usb.h, tilibs]
 
 | PID                | Device                                                                                        | Link protocol                                                      |
-| ------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+|--------------------|-----------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
 | `0xE012`           | every pre-CX II Nspire handheld (Clickpad, Touchpad, CX, CM, regional variants)               | classic (§4)                                                       |
 | `0xE022`           | the CX II family                                                                              | NNSE (§5) in configuration 1, classic (§4) in configuration 2 [HW] |
 | `0xE004`           | a Clickpad/Touchpad booted into the TI-84 Plus keypad emulator; impersonates a TI-89 Titanium | TI-84 DUSB, out of scope [src: hackspire]                          |
@@ -96,7 +96,7 @@ exists. Models within a family are told apart from device information (§9). [in
 string that device info returns (§9.2). "HW type" is byte 64 of device-info record `01` (§9.2).
 
 | Model                                                                    | Sold      | USB PID  | Framing      | Product ID      | HW type                          | CAS      | LCD     | Screenshot pixels | OS image        | Evidence                                 |
-| ------------------------------------------------------------------------ | --------- | -------- | ------------ | --------------- | -------------------------------- | -------- | ------- | ----------------- | --------------- | ---------------------------------------- |
+|--------------------------------------------------------------------------|-----------|----------|--------------|-----------------|----------------------------------|----------|---------|-------------------|-----------------|------------------------------------------|
 | TI-Nspire (Clickpad, from 2010 Touchpad keypad)                          | 2007-2011 | `0xE012` | classic      | `0x0E`          | `0x1E`                           | no       | 320×240 | 4-bit grey        | `.tno`          | [src: hackspire, libnspire, TI KB 29430] |
 | TI-Nspire CAS (Clickpad, later Touchpad)                                 | 2007-2011 | `0xE012` | classic      | `0x0C`          | `0x0E`                           | yes      | 320×240 | 4-bit grey        | `.tnc`          | same                                     |
 | TI-Nspire CX                                                             | 2011-2019 | `0xE012` | classic      | `0x10`          | `0x1F`                           | no       | 320×240 | RGB565 LE         | `.tco`          | same                                     |
@@ -167,7 +167,7 @@ bytes of that request are unknown. [src: TI webconn]
 ### 2.5 The CX II's two configurations
 
 |                              | Configuration 1                                                                       | Configuration 2                                                           |
-| ---------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+|------------------------------|---------------------------------------------------------------------------------------|---------------------------------------------------------------------------|
 | Power                        | bus powered, 500 mA: the handheld charges (charging icon; device-info byte 33 = `01`) | self powered, 0 mA: no charging (byte 33 = `00`)                          |
 | Interface                    | 0, vendor class FF/02, bulk `0x81`/`0x01`, 512 B                                      | identical                                                                 |
 | Framing                      | **NNSE** (§5)                                                                         | **classic** NavNet (§4) with address request/assignment, seq and ACK/NACK |
@@ -203,7 +203,7 @@ CX II; configuration 2 is useful to test classic-framing code against real hardw
 ### 2.7 Timeouts
 
 | Where                                                             | Value                                                    | Source                   |
-| ----------------------------------------------------------------- | -------------------------------------------------------- | ------------------------ |
+|-------------------------------------------------------------------|----------------------------------------------------------|--------------------------|
 | CX II, ACK after a host frame                                     | 1-8 ms typical                                           | [HW]                     |
 | CX II, response after a request                                   | 5-30 ms (device info, listing); ~110 ms for delete/rmdir | [HW]                     |
 | CX II, its own retransmission interval when the host does not ACK | 1.23 s, repeated at least 10 times                       | [HW]                     |
@@ -238,7 +238,7 @@ end of the session. [inferred]
 ### 3.1 Header
 
 | Offset | Size | Field     | Notes                                                                            |
-| ------ | ---- | --------- | -------------------------------------------------------------------------------- |
+|--------|------|-----------|----------------------------------------------------------------------------------|
 | 0      | 2    | magic     | `54 FD`                                                                          |
 | 2      | 2    | src_addr  | §3.4                                                                             |
 | 4      | 2    | src_sid   | source service ID, §3.5                                                          |
@@ -288,7 +288,7 @@ A one-byte data part `b` gives `b << 8`; two bytes `b0 b1` give `b1 b0`.
 Worked example, `05 00 00`:
 
 | Step  | b    | t                          | c                                            |
-| ----- | ---- | -------------------------- | -------------------------------------------- |
+|-------|------|----------------------------|----------------------------------------------|
 | start |      |                            | `0x0000`                                     |
 | 1     | `05` | `0x0000`                   | `0x0500`                                     |
 | 2     | `00` | `0x0000` (shifted out)     | `0x0005`                                     |
@@ -309,7 +309,7 @@ a damaged packet: it acknowledges reception, not validity. [src: hackspire]
 ### 3.4 Addresses
 
 | Address  | Meaning                                                                                       |
-| -------- | --------------------------------------------------------------------------------------------- |
+|----------|-----------------------------------------------------------------------------------------------|
 | `0x6400` | the host (all known hosts use it)                                                             |
 | `0x6401` | the handheld, once the host assigned it (§4.2)                                                |
 | `0x0000` | unassigned; the classic address request uses it as source and destination                     |
@@ -323,7 +323,7 @@ IDs below `0x8000` are fixed services. Client (ephemeral) IDs are `0x8000` and u
 and the handheld allocates its own when it opens a session to a host service.
 
 | ID       | Name                                                                             | Side                                              | Status                      |
-| -------- | -------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------- |
+|----------|----------------------------------------------------------------------------------|---------------------------------------------------|-----------------------------|
 | `0x00D3` | NACK ("no such service")                                                         | source of a classic NACK                          | §4.4 [HW-c2]                |
 | `0x00FE` | ACK of a packet whose seq is 0                                                   | classic                                           | §4.4                        |
 | `0x00FF` | ACK                                                                              | classic                                           | §4.4 [HW-c2]                |
@@ -422,7 +422,7 @@ Every non-ACK packet is answered by exactly one ACK or NACK, except the address 
 assignment.
 
 | Field               | ACK                                                                                                       | NACK                          |
-| ------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------- |
+|---------------------|-----------------------------------------------------------------------------------------------------------|-------------------------------|
 | src_addr / dst_addr | own / peer                                                                                                | own / peer                    |
 | src_sid             | `0x00FF`; `0x00FE` if the acknowledged seq is 0                                                           | `0x00D3`                      |
 | dst_sid             | src_sid of the acknowledged packet; **for a disconnect packet: the client ID carried in its data** (§4.5) | src_sid of the refused packet |
@@ -519,7 +519,7 @@ any --timeout or LIBUSB_ERROR_NO_DEVICE--> CLOSED (reset before the next attempt
 From the sources only (no classic hardware was available).
 
 | OS                             | Behaviour                                                                                                                                                                                                  | Source                            |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+|--------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------|
 | 1.1                            | no LOGIN after the address assignment                                                                                                                                                                      | [src: tilibs calc_nsp.cc]         |
 | 1.2, 1.3                       | LOGIN about 3 s after the reset, no disconnect afterwards                                                                                                                                                  | [src: tilibs, hackspire]          |
 | ≥ 1.4                          | LOGIN followed by a `40DE -> 4050` disconnect                                                                                                                                                              | [src: tilibs, hackspire]          |
@@ -561,7 +561,7 @@ webconn strings]; every field below was seen on the wire [HW] unless marked othe
 ### 5.1 Frame header
 
 | Offset | Size | Field    | Notes                                                                                                                                           |
-| ------ | ---- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+|--------|------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------|
 | 0      | 1    | misc     | `00` in every frame seen; an ACK copies it                                                                                                      |
 | 1      | 1    | service  | bits 0-6: NNSE service (§5.4); bit 7 (`0x80`) set = this frame is an ACK                                                                        |
 | 2      | 1    | src      | source NNSE address (§5.3)                                                                                                                      |
@@ -593,7 +593,7 @@ Worked example, the host's address reply `00 01 FE 01 00 00 00 0D 00 00 [81 EF] 
 ### 5.3 Addresses
 
 | Address | Meaning                                                          |
-| ------- | ---------------------------------------------------------------- |
+|---------|------------------------------------------------------------------|
 | `0xFF`  | broadcast / unassigned: the ADDR request is sent `FF -> FF`      |
 | `0xFE`  | the host                                                         |
 | `0x01`  | the calculator, from its first frame after the host's ADDR reply |
@@ -604,7 +604,7 @@ behind a hub. [src: TI webconn] A host drops frames whose dst is neither `0xFE` 
 ### 5.4 NNSE services
 
 | ID     | TI name                  | Direction                              | Payload                                                                                                                                   |
-| ------ | ------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+|--------|--------------------------|----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
 | `0x01` | `TI_CN_SVC_ADDRESS`      | calc → host                            | request `00` + 64-byte client ID; host reply `80` (§5.6) [HW]                                                                             |
 | `0x02` | `TI_CN_SVC_TIME`         | calc → host                            | request `00`; host reply `80` + time (§5.6) [HW]                                                                                          |
 | `0x03` | `TI_CN_SVC_ECHO`         | host → calc (TI pings devices with it) | request `00` + any bytes, opt 01; reply `80` only (the data is not echoed), opt 00, and it arrives **before** the ACK of the request [HW] |
@@ -644,7 +644,7 @@ convention: the first byte is an opcode, a reply carries `opcode | 0x80`. [infer
 Driven by the calculator; the host only answers. Sequence observed after every USB reset [HW]:
 
 | t      | Dir | Frame                                                                                     | Notes                                                                                                                                |
-| ------ | --- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+|--------|-----|-------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
 | +0     | IN  | ADDR `00` + client ID, `FF -> FF`, opt 00                                                 | arrives immediately after the reset completes                                                                                        |
 |        | OUT | ADDR reply `80`, `FE -> 01`, opt 00                                                       | libnspire sends it twice: once the calculator ignored the first reply and repeated its request ~15 s later; a duplicate does no harm |
 | +5 ms  | IN  | service 8 `01`, `01 -> FE`, opt 01                                                        |                                                                                                                                      |
@@ -655,7 +655,7 @@ Driven by the calculator; the host only answers. Sequence observed after every U
 Client ID (64 bytes after the `00` opcode) [HW]:
 
 | Offset | Size     | Content                                                                                                   |
-| ------ | -------- | --------------------------------------------------------------------------------------------------------- |
+|--------|----------|-----------------------------------------------------------------------------------------------------------|
 | 0      | 10       | `00 00 00 02 00 00 00 00 00 00` (meaning unknown)                                                         |
 | 10     | 27 + NUL | the device ID string, e.g. `1C40…` (product ID `1C` first); libnspire reads bytes 10-11 as the product ID |
 | 38     | 25       | zeros                                                                                                     |
@@ -733,7 +733,7 @@ Conventions shared by every service [src: hackspire, libnspire, tilibs] [HW]:
 Second byte of an `FF xx` status. Codes are shared by all services.
 
 | Code | Meaning                                                                   | Seen for                                                                 | Evidence                               |
-| ---- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------- |
+|------|---------------------------------------------------------------------------|--------------------------------------------------------------------------|----------------------------------------|
 | `00` | success                                                                   | everything                                                               | [HW]                                   |
 | `02` | out of memory                                                             |                                                                          | [src: tilibs]                          |
 | `04` | OS installation failed (file corrupted or unsuitable)                     | OS install, after the progress phase                                     | [src: tilibs, hackspire]               |
@@ -767,7 +767,7 @@ echo (data part of 0 bytes) is NNSE-ACKed and never answered; 1 and 2 bytes are 
 One request byte selects a record; the reply repeats it. [src: hackspire, libnspire, tilibs] [HW]
 
 | Request                                | Reply                                                  | Content                                           |
-| -------------------------------------- | ------------------------------------------------------ | ------------------------------------------------- |
+|----------------------------------------|--------------------------------------------------------|---------------------------------------------------|
 | `01`                                   | `01` + 110 bytes (CX II; 109 on classic per hackspire) | storage, memory, power, versions, LCD, IDs (§9.2) |
 | `02`                                   | `02` + string + `00`                                   | product name: `TI-Nspire CX II CAS` [HW]          |
 | `03`                                   | `03` + string + `00` + string + `00`                   | document and OS extension: `.tns`, `.tcc2` [HW]   |
@@ -780,7 +780,7 @@ Offsets count from the first byte after the `01`. Values from the CX II-T CAS [H
 here.
 
 | Offset | Size | Field                | Encoding                                                                                                                 | CX II-T CAS                                                                                                                                                                                                                                                   |
-| ------ | ---- | -------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|--------|------|----------------------|--------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 0      | 8    | storage_free         | bytes                                                                                                                    | 92 579 840 (`00 00 00 00 05 84 A8 00`) [correction 2026-11-18, nspire-sim: the decimal value was given as 92 580 864, which is `05 84 AC 00`; the bytes of fixture §15.2 are authoritative]                                                                   |
 | 8      | 8    | storage_total        | bytes                                                                                                                    | 96 862 208 (`05 C6 00 00`)                                                                                                                                                                                                                                    |
 | 16     | 8    | ram_free             | bytes                                                                                                                    | 32 137 492                                                                                                                                                                                                                                                    |
@@ -814,7 +814,7 @@ Press-to-Test) besides name, info and extensions [src: TI webconn strings]. Repl
 [HW]; the mapping to TI's names is a guess (pttID/pttEntry are logged as 32-bit values) [inferred]:
 
 | Request | Reply after the command byte                                                       | Possible TI name  |
-| ------- | ---------------------------------------------------------------------------------- | ----------------- |
+|---------|------------------------------------------------------------------------------------|-------------------|
 | `04`    | `02 04 64 01 00 FF FF` + 20 × `00` (27 bytes; contains its NavNet address `64 01`) | extended          |
 | `05`    | 6 × `00`                                                                           | metrics           |
 | `06`    | `00 00 00 00`                                                                      | pttID or pttEntry |
@@ -826,7 +826,7 @@ Press-to-Test) besides name, info and extensions [src: TI webconn strings]. Repl
 ### 10.1 Exchange
 
 | Dir | Data                          | Notes                                                                                                                                                   |
-| --- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|-----|-------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
 | OUT | `00`                          | capture now                                                                                                                                             |
 | IN  | `01` + 14-byte header (§10.2) | ~20 ms later                                                                                                                                            |
 | IN  | `02` + RLE chunk              | repeated until the announced number of RLE bytes has arrived: 1439 bytes per packet (big packets) in NNSE mode, 253 bytes per packet in classic framing |
@@ -837,7 +837,7 @@ Observed: 22 221 RLE bytes in 15 × 1440-byte packets + one of 637 (NNSE); 22 25
 ### 10.2 Header
 
 | Offset (after `01`) | Size | Field                                                    | CX II       |
-| ------------------- | ---- | -------------------------------------------------------- | ----------- |
+|---------------------|------|----------------------------------------------------------|-------------|
 | 0                   | 4    | rle_size: RLE bytes that follow (command bytes excluded) | e.g. 22 221 |
 | 4                   | 2    | y                                                        | 0           |
 | 6                   | 2    | x                                                        | 0           |
@@ -887,10 +887,10 @@ Works on the CX II with OS 6.4 in both configurations: an Esc press dismissed a 
 A key press is one session to `0x4042` (fresh client ID, disconnect afterwards) with two messages and no
 reply message (only ACKs):
 
-| #   | Data part                                                                                        | Meaning                        |
-| --- | ------------------------------------------------------------------------------------------------ | ------------------------------ |
-| 1   | `01 00 00 80`                                                                                    | unknown; tilibs sends it first |
-| 2   | 26 bytes, zero except `[4] = 08`, `[5] = 02`, `[6] = ascii`, `[8] = scancode`, `[24] = modifier` | the key                        |
+| # | Data part                                                                                        | Meaning                        |
+|---|--------------------------------------------------------------------------------------------------|--------------------------------|
+| 1 | `01 00 00 80`                                                                                    | unknown; tilibs sends it first |
+| 2 | 26 bytes, zero except `[4] = 08`, `[5] = 02`, `[6] = ascii`, `[8] = scancode`, `[24] = modifier` | the key                        |
 
 A key code is three bytes _ascii, scancode, modifier_. From tilibs `keysnsp.h` (≈200 entries): Esc
 `1B 96 00`, Home `00 FD 00`, Menu `00 36 00`, Enter `0D 10 00`, Tab `09 95 00`, Del (backspace) `08 15 00`, up `00 17 00`,
@@ -905,7 +905,7 @@ marked; the CX II-T CAS results are from OS 6.4.0.74.
 ### 12.1 Command bytes
 
 | Byte | Name          | Direction                                         | Layout                                                 |
-| ---- | ------------- | ------------------------------------------------- | ------------------------------------------------------ |
+|------|---------------|---------------------------------------------------|--------------------------------------------------------|
 | `03` | PutFile       | host → dev; also dev → host as the GetFile header | `03 01 <path> [4 size]`                                |
 | `04` | OK / ready    | both                                              | `04`                                                   |
 | `05` | FileContents  | both                                              | `05 <chunk>`                                           |
@@ -941,7 +941,7 @@ a host that wants to tell the two apart sends Attributes (§12.3). [HW]
 Entry [HW]:
 
 | Offset   | Size | Field                                                              |
-| -------- | ---- | ------------------------------------------------------------------ |
+|----------|------|--------------------------------------------------------------------|
 | 0        | 1    | `10`                                                               |
 | 1        | 1    | `00`                                                               |
 | 2        | 1    | _n_ = number of bytes that follow (entry length − 3)               |
@@ -997,7 +997,7 @@ transfer the handheld sends the notification of §12.10. [HW] [HW-c2]
 ### 12.6 Delete, create, rename, copy
 
 | Request                         | Results seen on OS 6.4 [HW]                                                                                                                                                                                                                               |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|---------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `09 01 <path>` DeleteFile       | `FF 00`; `FF 0A` missing; `FF 0C` on a folder. **Each successful delete pops a modal "Document Deleted — Folder: …, Document: …" dialog on the handheld**, which stays until dismissed (Esc via §11 works); PutFile and GetFile show dialogs too (§12.11) |
 | `0A 03 <path>` NewFolder        | `FF 00`; `FF 12` exists; `FF 16` bad characters; `FF 07` 240-character name. Parent must exist; nesting works                                                                                                                                             |
 | `0B 03 <path>` DeleteFolder     | `FF 00` if empty; **`FF 18` if not empty** (older OSes deleted recursively); `FF 0A` missing                                                                                                                                                              |
@@ -1061,7 +1061,7 @@ and src_addr = `6401`.
 on the home screen, OS 6.4.0.74, both configurations not yet compared):
 
 | Request                                                 | Dialog                                       | Buttons                   | Appeared after the final status |
-| ------------------------------------------------------- | -------------------------------------------- | ------------------------- | ------------------------------- |
+|---------------------------------------------------------|----------------------------------------------|---------------------------|---------------------------------|
 | PutFile                                                 | "Document Received — Folder: …, Document: …" | Open (focused), Go To, OK | 250 ms                          |
 | GetFile                                                 | "Document Sent — Folder: …, Document: …"     | OK                        | 260 ms                          |
 | DeleteFile                                              | "Document Deleted — Folder: …, Document: …"  | OK                        | 180-250 ms                      |
@@ -1080,7 +1080,7 @@ Not exercised on hardware (sending an OS is out of bounds for this project's tes
 [src: hackspire, libnspire os.c, tilibs, Firebird usblink.c].
 
 | Dir | Data             | Meaning                                                                                                                                                    |
-| --- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|-----|------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | OUT | `03 [4 size]`    | announce an OS image of _size_ bytes (the upgrade file, unmodified)                                                                                        |
 | IN  | `04`             | ready; or `FF xx` refused at once (`FF 20` type not recognised, `FF 80` anti-downgrade, ...)                                                               |
 | OUT | `05 [chunk]`     | first chunk (253 B classic / 1439 B NNSE)                                                                                                                  |
@@ -1107,7 +1107,7 @@ Not exercised on hardware (sending an OS is out of bounds for this project's tes
 ### 14.1 At a glance
 
 | Aspect                   | Classic framing (PID `0xE012`; CX II config 2)                                 | NNSE (CX II config 1)                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+|--------------------------|--------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | Framing                  | NavNet packet per bulk transfer                                                | NNSE frame (12 B) carrying one NavNet packet                                                  |
 | Max NavNet data          | 254 B (CX II config 2 also takes big packets)                                  | 1440 B                                                                                        |
 | Chunk of a split message | 253 B                                                                          | 1439 B                                                                                        |
@@ -1356,7 +1356,7 @@ Facts were taken from these sources and re-described; no code was copied (libnsp
 GPL, this project is MIT).
 
 | Tag            | Source                                                                                                                                                                                                                                                         |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | hackspire      | Hackspire wiki, "USB Protocol", "Connectivity", "NAND Memory Layout", "Developer Unit": <https://hackspire.org/USB_Protocol/>, source <https://github.com/beyond-ndless/hackspire.org> (`wiki/os/*.md`)                                                        |
 | libnspire      | Fabian Vogt's libnspire, <https://github.com/Vogtinator/libnspire> at 7d7d962 (2022-11-26): `src/packet.c`, `cx2.cpp`, `data.c`, `init.c`, `usb.c`, `services/*.c`; commits 2a5b5f3, 94dea94, 6752e98, 68825f0, a6e4240, 8df6f37, 7649e3c                      |
 | libnspire fork | lights0123's fork vendored in the `libnspire-sys` 0.3.4 crate (n-link, the `nspire` tool on this machine)                                                                                                                                                      |

@@ -68,7 +68,7 @@ Evidence: import tables (`x86_64-w64-mingw32-objdump -p`), JNI export names, the
 ## 3. Options, smallest first
 
 | Option                                     | What                                                                                                                                                                            | Verdict                                                                                                                                                                                                                                                    |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|--------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **(a) native `winusb.dll` + fake devnode** | 9 WinUsb_* functions forwarding bulk I/O to `nspired`. Discovery comes from registry entries plus a `dosdevices` link.                                                          | **Chosen.** Proven by the PoC. About 350 lines of C (or the Rust equivalent).                                                                                                                                                                              |
 | (b) replace `nwb_nspire_connector.dll`     | Implement the undocumented `TI_CN_*` ABI (Init, EnumerateStreams, Read, Write, Reset, Shutdown, logParams, plus a stream-change callback) and hand NavNet streams to `nspired`. | Larger. The ABI has to be reverse-engineered from `navnet.dll`, and the replacement file sits in TI's signed app dir. Its one advantage: `nspired` keeps the NNSE session, so it can share the handheld with its own clients. Keep this as a later option. |
 | (c) Wine-side driver                       | A winusb.sys-like function driver on `wineusb.sys` PDOs, plus a real `winusb.dll` in Wine.                                                                                      | Largest. It also needs Wine (libusb in winedevice) to own the device, which conflicts with `nspired` owning it.                                                                                                                                            |
@@ -154,7 +154,7 @@ implementation is `crates/nspire-wine/src/shim.rs` (Windows types and exports) o
 lease and its table of pending requests, platform-independent so it is tested on Linux).
 
 | Function                                        | Semantics                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|-------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `WinUsb_Initialize(file, &h)`                   | Ignore `file`. Read the token file, connect, send `HELLO`, wait at most 10 s. A refusal fails with the status mapped to Win32 (`ERROR_DEVICE_NOT_CONNECTED`, `ERROR_BUSY`, `ERROR_ACCESS_DENIED`); on success start one receive thread. The first call also starts the hotplug watcher (4.3).                                                                                                             |
 | `WinUsb_QueryInterfaceSettings(h, alt, &desc)`  | The interface descriptor from the `HELLO` reply (class ff/02/00, 2 endpoints). `alt != 0` returns `ERROR_NO_MORE_ITEMS`.                                                                                                                                                                                                                                                                                  |
 | `WinUsb_QueryPipe(h, 0, i, &info)`              | `{attributes & 3, address, wMaxPacketSize, 0}` in descriptor order, from `HELLO`; out of range `ERROR_NO_MORE_ITEMS`.                                                                                                                                                                                                                                                                                     |
@@ -205,7 +205,7 @@ u8 op | u8 ep | u16 tag | i32 status | u32 len
 ```
 
 | op                         | Direction                           | Payload                                          | Answer                                                                                             |
-| -------------------------- | ----------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+|----------------------------|-------------------------------------|--------------------------------------------------|----------------------------------------------------------------------------------------------------|
 | 1 `HELLO`                  | shim -> daemon, first lease message | u16 version (2), then a 32-byte random nonce     | After authentication: `HELLO` with the interface descriptor, or an error status and close.         |
 | 2 `WRITE`                  | shim -> daemon                      | one bulk OUT transfer's bytes on `ep`            | Same tag, status = bytes written or error.                                                         |
 | 3 `READ`                   | shim -> daemon                      | u32 maximum length                               | Same tag, status = bytes read, payload = one bulk IN transfer's bytes, or an error and no payload. |
@@ -223,7 +223,7 @@ u8 op | u8 ep | u16 tag | i32 status | u32 len
 - `status` is 0 in requests. In answers, >= 0 is a byte count and < 0 an NTSTATUS:
 
 | NTSTATUS                          | Meaning                                              | Win32 (`GetLastError`) |
-| --------------------------------- | ---------------------------------------------------- | ---------------------- |
+|-----------------------------------|------------------------------------------------------|------------------------|
 | `0xC000009D` DEVICE_NOT_CONNECTED | no handheld, or it was unplugged                     | 1167                   |
 | `0x80000011` DEVICE_BUSY          | another bridge client holds the handheld             | 170                    |
 | `0xC0000022` ACCESS_DENIED        | wrong token                                          | 5                      |
@@ -411,7 +411,7 @@ storage=92547072/96862208 hw=4`.
 ## 8. Size of the work
 
 | Piece                                                                                      | State |
-| ------------------------------------------------------------------------------------------ | ----- |
+|--------------------------------------------------------------------------------------------|-------|
 | Shim DLL (`crates/nspire-wine`, Rust, `x86_64-pc-windows-gnu`) with token file and watcher | done  |
 | Bridge protocol (`proto`) and daemon-side building blocks (`server`)                       | done  |
 | `wine-setup` logic (`setup`)                                                               | done  |
