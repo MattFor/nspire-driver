@@ -38,6 +38,8 @@ const OPEN_WAIT: Duration = Duration::from_secs(20);
 const QUEUE: usize = 256;
 /// Minimum interval between progress frames of one request.
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+/// How long shutdown waits for client threads to send what is queued.
+const STOP_WAIT: Duration = Duration::from_secs(2);
 
 /// A queued frame: encoded JSON part and payload.
 type Out = (Vec<u8>, Option<Vec<u8>>);
@@ -116,8 +118,13 @@ impl Server {
 			let _ = t.join();
 		}
 		// Readers stop; writers send what is queued (a watch's shutdown notice) and close.
-		for (_, c) in self.clients.lock().unwrap_or_else(|e| e.into_inner()).drain() {
+		for c in self.clients.lock().unwrap_or_else(|e| e.into_inner()).values() {
 			let _ = c.shutdown(std::net::Shutdown::Read);
+		}
+		// Each client thread removes its entry once its writer is done; the process must not exit before that.
+		let deadline = Instant::now() + STOP_WAIT;
+		while !self.clients.lock().unwrap_or_else(|e| e.into_inner()).is_empty() && Instant::now() < deadline {
+			thread::sleep(Duration::from_millis(5));
 		}
 		let _ = fs::remove_file(&self.path);
 	}
