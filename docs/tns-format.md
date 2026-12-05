@@ -8,7 +8,7 @@ grew.
 Every fact carries a marker:
 
 | Marker           | Meaning                                                                                                                                                          |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **[files]**      | verified on the 20 sample documents described below with an independent probe decoder/encoder (byte-exact or CRC-exact, see [§8.6](#86-round-trip-verification)) |
 | **[src: X]**     | taken from source X ([§13](#13-sources-and-licences)); not re-checked here                                                                                       |
 | **[inferred]**   | our reading of the evidence; treat it as a hypothesis                                                                                                            |
@@ -71,7 +71,7 @@ Only entries whose name ends in `.xml` use method 13. Everything else is an ordi
 A `.tns` file is a ZIP archive with two signatures replaced **[files]** **[src: hackspire TNS_File_Format]**:
 
 | ZIP record                      | ZIP signature          | `.tns` signature                                            |
-| ------------------------------- | ---------------------- | ----------------------------------------------------------- |
+|---------------------------------|------------------------|-------------------------------------------------------------|
 | first local file header         | `PK\x03\x04` (4 bytes) | `*TIMLP` + 4 ASCII hex digits, e.g. `*TIMLP0500` (10 bytes) |
 | further local file headers      | `PK\x03\x04`           | unchanged                                                   |
 | central directory headers       | `PK\x01\x02`           | unchanged                                                   |
@@ -127,7 +127,7 @@ view this document" (OS 3.1.0 refused 0700, accepted 0500) **[src: Luna issue #1
 Versions in the corpus **[files]**:
 
 | Version | Written by (swver in Document.xml)                            | Content                                  |
-| ------- | ------------------------------------------------------------- | ---------------------------------------- |
+|---------|---------------------------------------------------------------|------------------------------------------|
 | `0120`  | OS 1.x era (no `properties`, numeric `lang`)                  | Notes ver 1.0, Graphs, Calculator        |
 | `0400`  | unknown (no `properties`)                                     | TI-Basic library                         |
 | `0500`  | unknown (no `properties`); **Luna** for `.lua`, `.py`, `.xml` | Notes                                    |
@@ -147,7 +147,7 @@ Lua, and `0700` only when it adds BMP images **[src: Luna]**.
 ### 2.5 Checksums and sizes
 
 | Method              | CRC-32 field                                                                                                                            | uncompressed size field            |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+|---------------------|-----------------------------------------------------------------------------------------------------------------------------------------|------------------------------------|
 | 8, 0                | CRC-32 (ZIP polynomial) of the expanded bytes                                                                                           | expanded length                    |
 | 13, TI convention   | CRC-32 of the **final XML** (the output of [§4](#4-tixc0100-xml-token-stream), starting with `<?xml version="1.0" encoding="UTF-8" ?>`) | final XML length                   |
 | 13, Luna convention | CRC-32 of the stored payload (40-byte header + ciphertext)                                                                              | payload length (= compressed size) |
@@ -303,7 +303,7 @@ Two dictionaries of up to 256 names each: tags `T` and attribute names `A`, both
 **Content state** (after the header, and after the `>` of a start tag or a close tag):
 
 | Bytes               | Meaning                                                                                                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+|---------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `<` name            | literal start tag; `name` is appended to `T` if `len(T) < 256`, also when it is already in `T` **[src: Luna, TnsTools, Luna PR #35]**; continue in tag state |
 | `0x0C` idx          | start tag `<T[idx]`; continue in tag state, with the implicit-`>` rule below                                                                                 |
 | `0x0E` idx          | close tag `</T[idx]>`                                                                                                                                        |
@@ -316,7 +316,7 @@ A name runs until one of `0x0E 0x0F 0x20 / >`. Names in the corpus are ASCII, at
 **Tag state** (after a start-tag name):
 
 | Bytes                                 | Meaning                                                                                                                                                                                  |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|---------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `0x20` attr `="` value `"`            | literal attribute; `attr` is appended to `A` (if `len(A) < 256`); exactly one space, no spaces in `attr`; `value` is TIXC text ending at a `"` that is not inside a multi-byte text code |
 | `0x0F` idx value `"`                  | attribute `A[idx]="value"` (the opening quote is implicit); never emitted by TI **[src: TnsTools decoder]**                                                                              |
 | `>`                                   | end of start tag, back to content state                                                                                                                                                  |
@@ -343,7 +343,7 @@ Text appears in element content and attribute values. It is the XML text **as es
 `&amp;`, `&quot;`, `&#13;` and so on stay literal ASCII; the XML layer is not touched **[files]**.
 
 | Lead byte                                                    | Length | Meaning                                                                          |
-| ------------------------------------------------------------ | ------ | -------------------------------------------------------------------------------- |
+|--------------------------------------------------------------|--------|----------------------------------------------------------------------------------|
 | `0x09 0x0A 0x0D`, `0x20`–`0x7E`                              | 1      | literal ASCII                                                                    |
 | `0x00`–`0x07`                                                | 2      | `U+0080`–`U+07FF`: code point = `((lead & 7) << 8) + next`                       |
 | `0x08`                                                       | 4      | `U+10000`–`U+FFFFFF`: code point = next 3 bytes, big-endian                      |
@@ -392,7 +392,7 @@ second x ; ␠ ( ) { } [ ] ^ +     -       / * "))"    "]["
 All taken from or checked against real streams **[files]**:
 
 | Bytes                        | Text                                            |
-| ---------------------------- | ----------------------------------------------- |
+|------------------------------|-------------------------------------------------|
 | `a8 5f 5b 1f 0a`             | `roblem` (`urn:TI.P` + this = `urn:TI.Problem`) |
 | `a9 47 0a`                   | `his `                                          |
 | `a0 d1 f5 ef 30 aa`          | `debug`                                         |
@@ -437,7 +437,7 @@ parser that refuses DTDs and entity declarations.
 Root `<doc ver="1.0">`. Element order as TI writes it **[files]** (20 documents):
 
 | Element               | Content                                                                                                  | Notes                                                                                                                                                                                     |
-| --------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|-----------------------|----------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `properties`          | `product`, `platform`, `swver`, `date`                                                                   | absent in `0120`–`0500` and Luna documents                                                                                                                                                |
 | `properties/product`  | 15, 16, 28, 0                                                                                            | [inferred] 15 = CAS, 16 = numeric, 28 = CX II era, 0 = TI debug build                                                                                                                     |
 | `properties/platform` | 1, 2, 4                                                                                                  | [inferred] 1 = handheld, 2 = desktop Windows, 4 = TI debug build                                                                                                                          |
@@ -483,7 +483,7 @@ Each variable is `<e t="T" f="F" c="0"><n>name</n><p>params</p><v>value</v></e>`
 **[files]**. Values are linear TI math text ([§7.13](#713-math-expressions)).
 
 | `t` | Type     | Example `v`                                         |
-| --- | -------- | --------------------------------------------------- |
+|-----|----------|-----------------------------------------------------|
 | 1   | list     | `{1,2,3.456,7}`                                     |
 | 2   | matrix   | `[["Title","Quadratic Regression"]["RegEqn",…]]`    |
 | 3   | number   | `72.`                                               |
@@ -528,10 +528,10 @@ solved for Pmt:
 
 All eight layouts of the desktop's Edit ▸ Page Layout ▸ Select Layout, saved by TI 6.3 with default sizes
 **[TI]** (picture N of that menu is `clay` N − 1; the page's existing application stayed in the top or left
-pane and its `wdgt` came first; the order of the other children was not determined):
+pane and its `wdgt` came first; TI places the children clockwise from the top left pane, seen 2026-12-05):
 
 | `clay` | Panes                                   | `h1`  | `h2`  | `w1`  | `w2`  |
-| ------ | --------------------------------------- | ----- | ----- | ----- | ----- |
+|--------|-----------------------------------------|-------|-------|-------|-------|
 | 0      | one                                     | 10000 | 10000 | 10000 | 10000 |
 | 1      | two side by side                        | 10000 | 10000 | 5000  | 5000  |
 | 2      | two one above the other                 | 5000  | 5000  | 10000 | 10000 |
@@ -543,7 +543,9 @@ pane and its `wdgt` came first; the order of the other children was not determin
 
 Reading **[inferred]**: for the row layouts (2, 3, 4) `h1`/`h2` are the row heights and `w1`/`w2` the width of
 the first pane in each row; for the column layouts (1, 5, 6) `w1`/`w2` are the column widths and `h1`/`h2` the
-height of the first pane in each column. Swap Application exchanges two `wdgt` elements and keeps the attributes;
+height of the first pane in each column. The `clay` sets the number of panes, not the `wdgt` count **[TI]**. A
+card with fewer children keeps its other panes empty. A card with more children loses the extra ones: a `clay="0"`
+card holding a Notes and a Calculator came back from TI 6.3 with only the Calculator (2026-12-05). Swap Application exchanges two `wdgt` elements and keeps the attributes;
 Group (Ctrl+4) moves the next page's application into the current page as the second pane with `clay="1"`;
 Ungroup (Ctrl+6) and Delete Application leave one-pane pages with `clay="0"` and full sizes **[TI]**. A
 two-pane page whose divider was dragged to about a third was saved as `clay="1" h1="9500" h2="9500" w1="3531"
@@ -559,7 +561,7 @@ per app type, the app's state version **[inferred]**), and in newer apps `P:cry`
 marks protected content), `P:legal` (`none`), `P:schk` (`false`), `P:guid` (32 hex digits).
 
 | `type`                             | Namespace                                  | Prefix | `ver`               | `value`      | App                         |
-| ---------------------------------- | ------------------------------------------ | ------ | ------------------- | ------------ | --------------------------- |
+|------------------------------------|--------------------------------------------|--------|---------------------|--------------|-----------------------------|
 | `TI.Notepad`                       | `urn:TI.Notepad`                           | `np`   | 2.0 (1.0 in OS 1.x) | 3            | Notes                       |
 | `TI.Scratchpad`                    | `urn:TI.Scratchpad`                        | `sp`   | 1.0                 | 0            | Calculator                  |
 | `TI.PythonEditor`                  | `urn:TI.PythonEditor`                      | `py`   | 1.0                 | 10           | Python editor               |
@@ -644,13 +646,18 @@ r2dtotree structure **[files]**:
 - Enter in a box evaluates it and then starts a new paragraph holding a new, empty math box with the caret in it.
 - Actions ▸ Deactivate All sets `active="false"` on every box and keeps `out` and the result node; such boxes are
   drawn on a grey background.
+- TI 6.3, saving a document that has a deactivated evaluated box, wrote `<updatevars>_</updatevars>` after its
+  `out` (seen 2026-12-05, on a box Nspire Desktop had written without it). Its meaning is not known.
+- An active box is evaluated again when TI opens the document: a box saved with the result `a+1` before `a`
+  was defined (and `a:=5` stored on another page) was saved back by TI with `6` in `out/full` and the result
+  node, and without `readonly` on that node.
 - Runs inside boxes use their own `formatEntry`s: font `TI-Nspire` (text uses `TI-Nspire Sans`), input
   `tc="254"`, result `tc="32769"`, variable names `fst="2"` (italic).
 
 `attr` holds the Math Box Attributes dialog, one box per setting changed from the default **[TI]**:
 
 | Attribute | Dialog control                    | Values                                                                                                                         |
-| --------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+|-----------|-----------------------------------|--------------------------------------------------------------------------------------------------------------------------------|
 | `iomode`  | Input & Output                    | `1` Show Input & Output (default), `2` Hide Input, `3` Hide Output, `4` No Calculation (box left at `comp="1"`)                |
 | `symbol`  | Insert Symbol                     | `1` ▸ (default), `2` =, `3` ≠, `4` ≈, `5` ≅, `6` ⇒; `None`, first in the list, was not saved                                   |
 | `digits`  | Display Digits                    | the list position: `0` Auto (default), `1` Float, `2` Float 1 … `13` Float 12, `14` Fix 0 … `26` Fix 12 (seen 0, 1, 2, 14, 16) |
@@ -714,7 +721,7 @@ formatEntry with `fst="1"` (bold) around the typed text in the default entry:
   of Edit ▸ Color ▸ Text Color (same order), `None` being `268435199`:
 
 | Cell | Name        | `fc`       | hex        | Cell | Name        | `fc`       | hex        |
-| ---- | ----------- | ---------- | ---------- | ---- | ----------- | ---------- | ---------- |
+|------|-------------|------------|------------|------|-------------|------------|------------|
 | 1    | Navy        | `384`      | `0x000180` | 9    | Yellow      | `16776704` | `0xFFFF00` |
 | 2    | Blue        | `511`      | `0x0001FF` | 10   | White       | `16776959` | `0xFFFEFF` |
 | 3    | Brown       | `10040320` | `0x993300` | 11   | Light Gray  | `14737888` | `0xE0E0E0` |
@@ -728,7 +735,7 @@ formatEntry with `fst="1"` (bold) around the typed text in the default entry:
   so text set to Black uses entry 0:
 
 | Cell | Name        | `tc`       | hex        | Cell | Name        | `tc`       | hex        |
-| ---- | ----------- | ---------- | ---------- | ---- | ----------- | ---------- | ---------- |
+|------|-------------|------------|------------|------|-------------|------------|------------|
 | 1    | Navy        | `129`      | `0x000081` | 9    | Yellow      | `16776961` | `0xFFFF01` |
 | 2    | Blue        | `254`      | `0x0000FE` | 10   | White       | `16777214` | `0xFFFFFE` |
 | 3    | Brown       | `10040065` | `0x993201` | 11   | Light Gray  | `14737633` | `0xE0E0E1` |
@@ -748,7 +755,7 @@ Children **[files]**: `sp:mFlags`, `sp:value`, `sp:auth` (current entry line, r2
 per history entry:
 
 | Element   | Content                                                                                                                                               |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+|-----------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `sp:entr` | entry as linear text, e.g. `linalgcas\gausstep([[1,2,3][4,5,6][7,8,9]])`                                                                              |
 | `sp:exct` | the entry as executed (same text in the corpus)                                                                                                       |
 | `sp:intr` | entry as typed, 2D r2dtotree (optional)                                                                                                               |
@@ -1002,7 +1009,7 @@ Probe implementation (Python, written for this spec, not derived from Luna/TnsTo
 and writer for §4.5/§8.1. Results on the corpus **[files]**:
 
 | Test                                                                                                   | Result                                                                                                                                                                                                          |
-| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|--------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Decode every method 13 entry, compare CRC-32 and size of the XML with the container                    | 53/53 match (XML up to 633 KB)                                                                                                                                                                                  |
 | Rebuild each file from its decoded entries, reusing TI's own TIXC stream and TIEN header, zlib level 6 | **byte-identical** for 18 of 20 files, including all five `py-lib` files, _Getting Started Python_ and `Playground.tns`; the two others (`0400`, `0500`) differ only because their DEFLATE stream is not zlib's |
 | Re-encode each XML with the §4.5 encoder and the Luna triple, decode again                             | XML identical for all 20; every file smaller than TI's (0.1–33 %), because TI's packed text deflates worse                                                                                                      |
@@ -1018,16 +1025,16 @@ Tested 2026-11-18 on a TI-Nspire CX II-T CAS, OS 6.4.0.74, with documents from `
 for §8.2 to §8.5, Luna header, literal TIXC, miniz DEFLATE), opened and run with keys over USB. **[HW]** marks
 these facts.
 
-| #   | Check                                                                                                                            | Result                                                                                                                                                                                                                                                                                     |
-| --- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | §8.2 Python document as Luna writes it (`0500`, no `cardIntendedData`)                                                           | **Opens** in the Python editor, but Menu > Run > Run leaves the handheld busy: no redraw, keys ignored, USB still answering, no Shell page; it recovered by itself hours later and had re-saved the document in its own format (`0900`, full TI Document.xml, same Problem1.xml and `.py`) |
-| 2   | Same document with only `cardIntendedData` (320, 217, 125.000000) added to Document.xml, still `0500`                            | **Runs**: a Python Shell page 1.2 opens and shows the output within a second                                                                                                                                                                                                               |
-| 3   | Same program with TI's full handheld Document.xml (`properties`, all settings) and `0900`; the handheld's own re-save from row 1 | Both run                                                                                                                                                                                                                                                                                   |
-| 4   | Control: TI's _Getting Started Python_ (`loop_example.py`)                                                                       | Runs the same way                                                                                                                                                                                                                                                                          |
-| 5   | Non-ASCII in the `.py` (`zażółć ∑ π ≤`)                                                                                          | Displays in the editor and prints correctly; `len()` counts code points                                                                                                                                                                                                                    |
-| 6   | §8.4 Notes with a title paragraph (`1title` leaves), an empty paragraph, `< & "`, Polish letters, `∑ π √ ≤`, one long `1rtline`  | Shows as written; the title is styled; the handheld re-wraps the long line itself                                                                                                                                                                                                          |
-| 7   | §8.5 Lua (Luna's minimal ScriptApp, `0500`) drawing a string with `]]>` and Polish letters                                       | Runs and draws both strings                                                                                                                                                                                                                                                                |
-| 8   | Upload and read-back over USB                                                                                                    | Byte-identical; the handheld does not rewrite a document until it is saved                                                                                                                                                                                                                 |
+| # | Check                                                                                                                            | Result                                                                                                                                                                                                                                                                                     |
+|---|----------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1 | §8.2 Python document as Luna writes it (`0500`, no `cardIntendedData`)                                                           | **Opens** in the Python editor, but Menu > Run > Run leaves the handheld busy: no redraw, keys ignored, USB still answering, no Shell page; it recovered by itself hours later and had re-saved the document in its own format (`0900`, full TI Document.xml, same Problem1.xml and `.py`) |
+| 2 | Same document with only `cardIntendedData` (320, 217, 125.000000) added to Document.xml, still `0500`                            | **Runs**: a Python Shell page 1.2 opens and shows the output within a second                                                                                                                                                                                                               |
+| 3 | Same program with TI's full handheld Document.xml (`properties`, all settings) and `0900`; the handheld's own re-save from row 1 | Both run                                                                                                                                                                                                                                                                                   |
+| 4 | Control: TI's _Getting Started Python_ (`loop_example.py`)                                                                       | Runs the same way                                                                                                                                                                                                                                                                          |
+| 5 | Non-ASCII in the `.py` (`zażółć ∑ π ≤`)                                                                                          | Displays in the editor and prints correctly; `len()` counts code points                                                                                                                                                                                                                    |
+| 6 | §8.4 Notes with a title paragraph (`1title` leaves), an empty paragraph, `< & "`, Polish letters, `∑ π √ ≤`, one long `1rtline`  | Shows as written; the title is styled; the handheld re-wraps the long line itself                                                                                                                                                                                                          |
+| 7 | §8.5 Lua (Luna's minimal ScriptApp, `0500`) drawing a string with `]]>` and Polish letters                                       | Runs and draws both strings                                                                                                                                                                                                                                                                |
+| 8 | Upload and read-back over USB                                                                                                    | Byte-identical; the handheld does not rewrite a document until it is saved                                                                                                                                                                                                                 |
 
 Not run: a `0900` document without `cardIntendedData` (would show whether the version alone also avoids the
 hang); it risks blocking the shared handheld for hours. The cause of the hang is therefore pinned to the
@@ -1043,7 +1050,7 @@ Still open:
 ## 9. Previewer: what can be shown
 
 | Page / entry               | Can show                                                                                                                                | Opaque or partial                                                                                                  |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------|
 | Notes                      | paragraphs, words, title/subhead styling, fonts/sizes from `formatEntry`; math boxes as linear text or rendered 2D; embedded BMP images | exact layout and some format bits [inferred]                                                                       |
 | Calculator                 | history as (entry, result) pairs from `sp:entr`/`sp:disp`, modes from `sp:ctxt`; 2D rendering from `sp:intr`                            | none for display; re-evaluation needs a CAS                                                                        |
 | Python editor              | source of each program (`.pyt` when `dirf < 0`), page per program                                                                       | running it                                                                                                         |
@@ -1161,7 +1168,7 @@ written from this document, not ported from the projects below, and in particula
 machines in TnsTools/tns-tool-wasm, which mirror TI's disassembled `phoenix.dll`.
 
 | Source                                                                                                                                                                                     | What it provided                                                                                                                                             | Licence                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------|
 | Sample documents (TI, on this machine and on the test handheld)                                                                                                                            | the corpus; all **[files]** facts                                                                                                                            | TI copyright; structure studied, no content reproduced               |
 | [Luna](https://github.com/ndless-nspire/Luna) (ExtendeD/Olivier Armand, Vogtinator, adriweb, Legimet) and fork [adriweb/Luna](https://github.com/adriweb/Luna); built locally as an oracle | writer conventions, fixed key triple, Python/Lua XML, version rules; issues #10, #11, #13, #14, #22, #26, #27, #29, #31, #32, #34, PR #35 (hardware reports) | MPL-1.1; `DES.c` © Eric Young (SSLeay licence); MiniZip (zlib-style) |
 | [TnsTools](https://github.com/MaksimirKurtov/TnsTools) (`docs/REVERSE_NOTES.md`)                                                                                                           | header key, TIEN layout, TIXC tables, phoenix.dll attribute-reference caveat                                                                                 | MIT, © 2026 tnstools contributors                                    |

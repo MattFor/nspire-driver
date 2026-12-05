@@ -25,13 +25,14 @@ nspired wine-setup ~/.wine-ti --dll target/x86_64-pc-windows-gnu/release/nspire_
 Then restart `nspired`: the bridge runs whenever a prefix is set up (`nspired --wine-bridge` forces it). While
 TI's software uses a calculator, the mount and other programs get `Busy`. TI's connection stack under Wine has
 completed the handshake with a real CX II-T CAS, read its information, listed its files and followed hotplug through
-the bridge; TI's licensed application window has not been tested end to end yet. One calculator at a time.
+the bridge, and TI's licensed window lists the calculator under Connected Handhelds; transfers through that window
+are untested. One calculator at a time.
 Details: [wine-bridge.md](wine-bridge.md).
 
 ## Supported models
 
 | Model                                         | Link framing | Screen    | OS image         | Tested on              |
-| --------------------------------------------- | ------------ | --------- | ---------------- | ---------------------- |
+|-----------------------------------------------|--------------|-----------|------------------|------------------------|
 | TI-Nspire, TI-Nspire CAS (Clickpad, Touchpad) | classic      | greyscale | `.tno`, `.tnc`   | simulator              |
 | TI-Nspire CX, CX CAS (and CX-C, CX CAS-C)     | classic      | colour    | `.tco`, `.tcc`   | simulator              |
 | TI-Nspire CM-C, CM-C CAS                      | classic      | colour    | `.tmo`, `.tmc`   | simulator              |
@@ -55,7 +56,7 @@ the software.
 ## Libraries
 
 | Crate                                    | What it is                                                                  |
-| ---------------------------------------- | --------------------------------------------------------------------------- |
+|------------------------------------------|-----------------------------------------------------------------------------|
 | [nspire-link](../crates/nspire-link)     | USB link protocol: the `Calculator` trait over USB or any `Transport`       |
 | [nspire-tns](../crates/nspire-tns)       | read, preview and write `.tns` documents                                    |
 | [nspire-fs](../crates/nspire-fs)         | FUSE filesystem over any `Calculator`                                       |

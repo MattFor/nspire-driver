@@ -1,2 +1,4 @@
 # Test fixtures, compared byte for byte (rewritten with NSPIRE_CLI_BLESS=1).
 crates/nspire-cli/tests/snapshots/
+# Markdown is laid out by mdfmt (JetBrains style), not prettier.
+*.md
