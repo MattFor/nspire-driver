@@ -48,7 +48,7 @@ jobs:
       - name: Check static linking
         run: |
           for b in nspire nspired; do
-            if readelf -d "target/$TARGET/release/$b" | grep -q NEEDED; then
+            if grep -q NEEDED < <(readelf -d "target/$TARGET/release/$b"); then
               echo "::error::$b is dynamically linked"
               exit 1
             fi
@@ -66,7 +66,7 @@ jobs:
             mkdir "$d"
             cp "target/$TARGET/release/$bin" LICENSE README.md "$d/"
             if [ "$crate" = nspired ]; then
-              cp -r install packaging "$d/"
+              cp -R install packaging "$d/"
             fi
             tar -czf "dist/$d.tgz" "$d"
           done
