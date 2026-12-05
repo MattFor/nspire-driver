@@ -14,7 +14,7 @@ Every fact carries a marker:
 | **[inferred]**   | our reading of the evidence; treat it as a hypothesis                                                                                                            |
 | **[HW-pending]** | must still be checked on a handheld                                                                                                                              |
 | **[HW]**         | verified on a CX II-T CAS with OS 6.4.0.74 ([§8.7](#87-hardware-results))                                                                                        |
-| **[TI]**         | seen in documents saved by TI-Nspire CX CAS Student Software 6.3.0.119 on 2026-11-28, built one change at a time and compared (the observed corpus, below)       |
+| **[TI]**         | seen in documents saved by TI-Nspire CX CAS Student Software 6.3.0.119 from 2026-11-28 on, built one change at a time and compared (the observed corpus, below)  |
 
 Sample corpus (2026-11-17), 20 distinct documents: 10 from the documents folder of TI's desktop software (TI's PyLib modules,
 MyLib libraries, the Stopwatch widget, _Getting Started_ and _Getting Started Python_; the folder holds 8 more
@@ -23,10 +23,13 @@ in `/Tools`, `/Guides`). They were written by TI desktop software 3.6 to 6.0.3 a
 5.3.2, plus older files without a version stamp; Luna 2.1 output built locally was used for comparison. All
 80 entries decode, and every one (53 of them method 13 XML) matches the CRC-32 in the container.
 
-Observed corpus (2026-11-28, **[TI]**): documents built in TI-Nspire CX CAS Student Software 6.3.0.119 under
+Observed corpus (from 2026-11-28, **[TI]**): documents built in TI-Nspire CX CAS Student Software 6.3.0.119 under
 Wine, one feature or option per document or page, saved by TI and decoded (Nspire Desktop's
-`_study/corpus-observed/`, not in any repository). Facts from it are in §6.2 (Finance Solver), §6.3 (page
-layouts), §7.1 (Notes) and §7.3 (Python).
+`_study/corpus-observed/`, not in any repository). Facts from it are in §5 (rights, Boldness), §6.2 (Finance
+Solver), §6.3 (page layouts, dividers), §7.1 (Notes), §7.2 (program output), §7.3 (Python), §7.4 (Program Editor),
+§7.6 (Lists & Spreadsheet), §7.7 (Graphs, Geometry) and §7.8 (Data & Statistics). The same software also opened
+documents that Nspire Desktop wrote and saved them again (round trips); what it kept and what it changed is noted
+under each page type.
 
 Hex is `0x1234` in prose and space-separated bytes in dumps. All multi-byte integers are **little-endian**
 (ZIP convention), including the counter in the cipher.
@@ -445,7 +448,7 @@ Root `<doc ver="1.0">`. Element order as TI writes it **[files]** (20 documents)
 | `properties/date`     | `2021-6-28`, `2017-6-0`, `0-0-0`                                                                         | `Y-M-D`, no zero padding, day may be 0                                                                                                                                                    |
 | `settings`            | document settings (below)                                                                                |                                                                                                                                                                                           |
 | `cardIntendedData`    | `cardIntendedWidth` 320/640, `cardIntendedHeight` 217/434, `cardIntendedDensity` 125.000000 / 131.958755 | page size in pixels the content was laid out for; 320×217 is the handheld page area. **Required**: without it, Run in the Python editor hangs the handheld ([§8.7](#87-hardware-results)) |
-| `rights`              | empty, or `copyright` (author, year, owner, comments) / `publicdomain` (author, comments) entries        |                                                                                                                                                                                           |
+| `rights`              | empty, or `copyright` (author, year, owner, comments) / `publicdomain` (author, comments) entries        | empty in new documents; several entries may stand side by side (_Getting Started Python_ has two `copyright`, one with an empty `year`)                                                   |
 | `nps`                 | number of problems                                                                                       | must match the ProblemN.xml entries                                                                                                                                                       |
 | `imgsize`             | 0 without images                                                                                         | not equal to the BMP sizes; meaning unknown                                                                                                                                               |
 
@@ -457,6 +460,10 @@ Root `<doc ver="1.0">`. Element order as TI writes it **[files]** (20 documents)
 `gg_hideplotlabels`, `boldnessFactor` (0–200), `examCode`, and `devfontsize` in OS 1.x **[files]**. They mirror
 the File > Settings dialog **[src: hackspire Document_management]**; exact enumerations are **[inferred]** from
 the names.
+
+`boldnessFactor` is the status bar's Boldness in percent, set in the Computer preview only: 150 in a new document,
+then steps of 10 (150, 160, 150, 140, 130 saved `130`) **[TI]**. TI disables File ▸ View Copyright Information for
+a document whose `rights` is empty **[TI]**.
 
 There is no title element: the document name is the file name. There is no CAS flag in the format beyond
 `product` and the `casAndExactMode` setting **[inferred]**.
@@ -549,9 +556,39 @@ card holding a Notes and a Calculator came back from TI 6.3 with only the Calcul
 Group (Ctrl+4) moves the next page's application into the current page as the second pane with `clay="1"`;
 Ungroup (Ctrl+6) and Delete Application leave one-pane pages with `clay="0"` and full sizes **[TI]**. A
 two-pane page whose divider was dragged to about a third was saved as `clay="1" h1="9500" h2="9500" w1="3531"
-w2="3531"` **[TI]**. It mirrors the corpus page with `h1=5921 w1=9500`: the dragged dimension holds the
-divider's position, the other one 9500 **[inferred]**; how `h1 h2 w1 w2` encode moved dividers in general is
-open.
+w2="3531"` **[TI]**. It mirrors the corpus page with `h1=5921 w1=9500`.
+
+**Dragged dividers [TI].** A divider's value is its position from the left or top edge of the page in 1/10000.
+A divider dragged about 168 px right of the middle of a page 1000 px wide was saved as `6687`. Drags on each
+layout gave:
+
+| `clay` | Drag                                                                    | `h1` | `h2` | `w1` | `w2` |
+|--------|-------------------------------------------------------------------------|------|------|------|------|
+| 1      | the divider 168 px right (page 1000 px wide)                            | 9500 | 9500 | 6687 | 6687 |
+| 2      | the divider 150 px up (page 665 px high)                                | 2834 | 2834 | 9500 | 9500 |
+| 3      | the main divider 120 px up                                              | 3248 | 3248 | 9500 | 5000 |
+| 3      | the bottom row's divider 198 px right                                   | 5000 | 5000 | 9500 | 7000 |
+| 4      | the top row's divider to a quarter of the width                         | 5000 | 5000 | 2500 | 9500 |
+| 5      | the column divider 148 px right                                         | 5000 | 9500 | 6500 | 6500 |
+| 5      | the left column's divider 130 px down                                   | 6935 | 9500 | 5000 | 5000 |
+| 6      | the right column's divider 120 px up, then the main divider 142 px left | 9500 | 3248 | 3593 | 3593 |
+| 7      | the vertical divider 142 px left                                        | 5000 | 5000 | 3593 | 3593 |
+| 7      | the horizontal divider 100 px up                                        | 3571 | 3571 | 5000 | 5000 |
+
+- The main divider, the one across the whole page, is written twice: `w1` = `w2` on `clay` 1, 5, 6; `h1` = `h2`
+  on `clay` 2, 3, 7. On `clay` 4 it is `h1` = `h2` **[inferred]**: its main divider was not moved.
+- `clay` 3: `w2` is the bottom row's divider. `clay` 4: `w1` is the top row's divider; a drag that starts on the
+  main divider moves the top row's divider instead. `clay` 5: `h1` is the left column's divider, measured from
+  the top. `clay` 6: `h2` is the right column's divider, measured from the top.
+- `clay` 7 is a cross: one vertical divider across both rows, in `w1` and `w2`, and one horizontal divider across
+  both columns, in `h1` and `h2`. It writes no 9500.
+- A row or column without a divider of its own gets 9500 at the first drag on the page, also a drag that moves
+  nothing: `h1` `h2` on `clay` 1, `w1` `w2` on `clay` 2, `w1` (top row) on `clay` 3, `w2` (bottom row) on
+  `clay` 4, `h2` (right column) on `clay` 5, `h1` (left column) on `clay` 6. Its pane still fills the row or
+  column.
+
+Edit ▸ Page Layout ▸ Select Application (Ctrl+K), then Copy and Paste on a new page, puts a copy of the
+application's `wdgt` on that page **[TI]**.
 
 ### 6.4 Widget envelope
 
@@ -612,7 +649,8 @@ r2dtotree structure **[files]**:
 ```
 
 - A `1word` leaf holds one word with its trailing spaces. `np` = number of format runs, `idK` = formatEntry
-  of run K, `ppK` = run length in characters **[inferred]** (`pp0` equals the leaf length in every simple case).
+  of run K, `ppK` = the end of run K in characters from the start of the leaf: in a leaf of one run `pp0` is its
+  length, and `small` plus a space in two runs is `np="2" id0="3" pp0="5" id1="4" pp1="6"` **[TI]**.
 - `formatEntry` fields **[inferred]** from names: `fn0` font, `fs` size, `fst` style bits, `fc`/`tc`
   colours, `fest`/`feun`/`fesub`/`fesup` strike/underline/sub/superscript.
 - Other node names: `1title`, `1subhead`, `1keyword` leaves (styled text), `0el` (math box: an expression
@@ -621,6 +659,8 @@ r2dtotree structure **[files]**:
   `1lineseg`, `cursor` (saved caret) **[files]**.
 - The minimal form, with no `version` attribute, no `formatManager` and no run attributes, is used by a
   `0500` document on the test calculator **[files]**.
+- `formatManager capacity` starts at 10 and grows by a quarter, rounded down, each time `tableSize` passes it:
+  10, 12, 15, 18, 22. The corpus holds the pairs 11/12, 14/15, 15/15 and 20/22 **[files]**.
 
 **Math boxes [TI].** A math box is a `0el` node with `flags="8"` inside a `1rtline`, between two `1word` leaves
 (empty ones when the box stands alone). It holds the `mbox` element, then the input and the shown result as two
@@ -650,7 +690,7 @@ r2dtotree structure **[files]**:
   `out` (seen 2026-12-05, on a box Nspire Desktop had written without it). Its meaning is not known.
 - An active box is evaluated again when TI opens the document: a box saved with the result `a+1` before `a`
   was defined (and `a:=5` stored on another page) was saved back by TI with `6` in `out/full` and the result
-  node, and without `readonly` on that node.
+  node, and without `readonly` on that node. The handheld shows `6` for the same box too **[HW]**.
 - Runs inside boxes use their own `formatEntry`s: font `TI-Nspire` (text uses `TI-Nspire Sans`), input
   `tc="254"`, result `tc="32769"`, variable names `fst="2"` (italic).
 
@@ -682,7 +722,10 @@ for a 64 × 48 PNG placed after the text `image: `: the attachment is a 6210-byt
 image's own size; `baseWidth`/`baseHeight` and `width`/`height` are that size. `ratiow` and `ratioh` equal
 64/305 and 48/212 and `ratiox`/`ratioy` 52/305 and 4/212: size and position against a 305 × 212 area
 **[inferred]**. A selected image is saved with `isSelected="1"` and an empty `<cursorWidget/>` after its
-`wdgt` **[TI]**. A resized image was not obtained (open question).
+`wdgt` **[TI]**. Resizing changes only `baseWidth`, `baseHeight`, `scfactorw`, `scfactorh`, `ratiow` and `ratioh`:
+a corner drag from 64 × 48 to 81 × 60 gave `scfactorw` 1.265625 (81/64), `scfactorh` 1.250000 (60/48), `ratiow`
+0.265574 (81/305) and `ratioh` 0.283019 (60/212). `width`, `height`, `crop`, `ratiox` and `ratioy` stay; a drag
+of the right edge changes only the width fields **[TI]**.
 
 **Chem box [TI]** (Insert ▸ Chem Box, Ctrl+E): a `0el` with `flags="32"` and no `mbox`, holding one `0el` with
 the text. Typing `H2O+O2` stores `H₂O + O₂`: digits as Unicode subscripts, spaces around `+`:
@@ -693,10 +736,12 @@ the text. Typing `H2O+O2` stores `H₂O + O₂`: digits as Unicode subscripts, s
 
 **Q&A page [TI]** (Templates ▸ Q&A): the widget holds `np:fmqatq` (the question) and `np:fmqata qah="0"` (the
 answer), each an escaped r2dtotree, and no `np:fmtxt`. Templates ▸ Hide Answer (Q&A) sets `qah="1"` and keeps the
-answer text.
+answer text. Templates ▸ Default on a Q&A page asks nothing and writes an `np:fmtxt` holding the question's
+paragraphs, then the answer's.
 
 **Proof page [TI]** (Templates ▸ Proof): `np:fmprfs` (the Statements column) and `np:fmprfr` (the Reasons
-column), each an escaped r2dtotree, and no `np:fmtxt`.
+column), each an escaped r2dtotree, and no `np:fmtxt`. The two trees are independent: rows are not linked. Tab
+moves the caret to the end of the other column, and Enter adds a paragraph to the column it is in.
 
 **Comment [TI]** (Insert ▸ Comment ▸ Teacher): plain text runs in the paragraph, `[Teacher: ` and `] ` in a
 formatEntry with `fst="1"` (bold) around the typed text in the default entry:
@@ -707,8 +752,14 @@ formatEntry with `fst="1"` (bold) around the typed text in the default entry:
 <leaf name="1word" np="1" id0="1" pp0="2">] </leaf>
 ```
 
-**Shape [TI]** (Insert ▸ Shape ▸ Angle): a leaf of its own between empty `1word` leaves,
-`<leaf name="1angle" np="1" id0="0" pp0="0" ef="0"/>`, drawn as an angle sign; the other shapes were not saved.
+Insert ▸ Comment ▸ Reviewer writes `[Reviewer: ` the same way. In both, the typed text ends with a plain space
+before the bold `] `.
+
+**Shapes [TI]** (Insert ▸ Shape): a shape is a text leaf of its own that holds what is typed after it, one run
+as in a `1word`. Leaf names: `1angle`, `1tri`, `1circle` (these three with `ef="0"`), `1line`, `1lineseg`,
+`1ray`, `1vector`. An empty Angle between empty `1word` leaves is `<leaf name="1angle" np="1" id0="0" pp0="0"
+ef="0"/>`; a Triangle followed by `in` is `<leaf name="1tri" np="1" id0="0" pp0="2" ef="0">in</leaf>`. On a page
+without a `formatManager`, TI also reads a shape leaf with no run attributes, and adds its default entry on save.
 
 **Text formats [TI].** One formatEntry per distinct combination, referenced by `idK`; entry 0 is the default
 (`tc="1"`, `fc="268435199"`, `fs="11"`, `fn0="TI-Nspire Sans"`).
@@ -718,7 +769,10 @@ formatEntry with `fst="1"` (bold) around the typed text in the default entry:
 - `fst`: bold 1, italic 2, both 3. `feun`, `fest`, `fesub`, `fesup` are `1` when set; setting subscript clears
   superscript.
 - `fs` is the point size from the size list (`7`, `9`, `10`, `11`, `12`, `16`, `24`); A+ and A− step through that
-  list (`9` → `10` → `9`).
+  list (`9` → `10` → `9`). TI reuses an equal `formatEntry` and adds no new one. A new paragraph keeps the font
+  of the paragraph before it.
+- TI marks a run the user formatted with `ucf="1"`, and a bold or italic run also with `ucfa="1"`. Comment and
+  template runs carry neither. TI does not need them: it opens runs without them and adds none on save.
 - `fc` (fill colour, chosen in the format bar's palette) for the 15 palette cells in reading order, with the names
   of Edit ▸ Color ▸ Text Color (same order), `None` being `268435199`:
 
@@ -751,6 +805,11 @@ Both tables are close to the colours' 0xRRGGBB values with the lowest bit of gre
 flipped, but Brown, Orange and Yellow do not follow one rule **[inferred]**; use the tables. Math boxes use
 `tc` `254` (Blue) for the input and `32769` (Green) for the result.
 
+**Round trip [TI].** TI 6.3 opened Notes pages written by Nspire Desktop (colours, fonts and sizes, comments, the
+seven shapes, Proof) without a message and saved the same text and formats. On save it counts `entryRefCnt`
+again, joins one-run leaves into word leaves of several runs, re-wraps a long paragraph into one `1rtline` per
+laid-out line, and adds its default entry to runs that name none.
+
 ### 7.2 Calculator (`TI.Scratchpad`)
 
 Children **[files]**: `sp:mFlags`, `sp:value`, `sp:auth` (current entry line, r2dtotree), then one `sp:erow`
@@ -764,6 +823,13 @@ per history entry:
 | `sp:left` | 0 (optional)                                                                                                                                          |
 | `sp:rslt` | result: `sp:disp` (displayed result, linear text, e.g. `Done`, `"numtheory"`), `sp:full` (full precision), `sp:warn`, `sp:warn2` (`{}` = no warnings) |
 | `sp:ctxt` | empty element, attributes `ang` `cplx` `comp`: modes the entry was evaluated in                                                                       |
+
+**Program output [TI].** The lines a program shows (`Disp`) are saved with its history entry in `sp:intr`,
+followed by `sp:left` 0, as an r2dtotree: one `1para`/`1rtline` per line, strings in `1word` leaves, values in
+`0el` nodes with `flags="16"` and one `0text`. Items stand one thin space (U+2009) apart: `"k= "`, the value, an
+empty word. TI's caret is in the last word of the first line, and `entryRefCnt` is the number of elements with
+`id0` plus 1. An entry that showed nothing has no `sp:intr`. A top-level `Disp 5,"a"` is saved the same way. TI
+showed such lines written by Nspire Desktop when it opened the document and kept them byte for byte on save.
 
 ### 7.3 Python (`TI.PythonEditor`, `TI.PythonShell`) and attachments
 
@@ -821,7 +887,20 @@ check, moves the document to `/PyLib` and adds the module to the _More Modules_ 
 **[files]**. The compiled definition lives in `sym` as `t="7"` or `t="6"` (§6.2); a document in `/MyLib`
 whose `sym` entries have `f="65536"` is a public library (`lib\func()` from any document) **[files]**
 **[inferred]**. A library document does not need an editor page: TI's `linalgcas`/`numtheory` libraries
-have only Notes and Calculator pages plus the `sym` table **[files]**.
+have only Notes and Calculator pages plus the `sym` table **[files]**. They store indentation as leading spaces
+in the body lines of the `sym` value (`&#13;:  Local i,…`) **[files]**.
+
+Saved form **[TI]**:
+
+- OK in the New dialog stores the empty program at once: `sym` value `Prgm&#13;:&#13;:EndPrgm` (one empty body
+  line), `pe:laststoredexpr` `Define [LibPriv |LibPub ]name()=`, a line feed, then the same block. Later edits set
+  `pe:dirty` to 1; `sym` keeps the last stored form.
+- `sym` `t="7"` for Prgm, `t="6"` for Func; `f="65536"` LibPub, `f="196608"` LibPriv, `f="0"` none.
+  `pe:visibility` is written, with its trailing space, only for library programs.
+- `pe:laststoredexpr` spells powers as `x^(2)`, `sym` as `x^2`.
+- Round trip: TI opened Program Editor pages written by Nspire Desktop without a warning and ran their programs.
+  Stored programs kept `pe:dirty` 0; an unstored one showed `*` before its name. On save TI kept `sym` and
+  `pe:laststoredexpr` byte for byte and added its syntax-colour runs to `pe:editor`, with the same text.
 
 ### 7.5 Lua (`TI.ScriptApp`)
 
@@ -868,6 +947,77 @@ with `tb:globalName` (the list variable the column is bound to, optional), `tb:c
 Also `tb:color` (cell colours) **[files]**. A bound column may have no cells: its data is the list in `sym`
 **[files]**.
 
+**Widget.** `wdgt type="tabulator" ver="1.0"`, prefix `tb`. Children in order: `mFlags`, `value` 2, `cry`, `legal`,
+`schk`, `guid`, `showingLnS`, `table`, `color`, `functiontable` **[files]**. `table` holds `rowHeights` (empty in
+every sample) and `columns`, which always holds 26 `column` elements, A to Z, also when most are empty
+**[files]**.
+
+**A new page [TI].**
+
+- `mFlags` 1024, `value` 2, `cry` 0, `legal` none, `schk` false, `showingLnS` 1.
+- Each of the 26 columns: `<tb:column type="cell-column"><tb:columnWidthNative>70</tb:columnWidthNative>
+  <tb:columnWidth>68</tb:columnWidth><tb:columnCharWidth>8.000000</tb:columnCharWidth><tb:columnFlags>0
+  </tb:columnFlags><tb:cells></tb:cells></tb:column>`. The default width is 68 (_Getting Started_ has 72).
+- `tb:color version="2.0"` holds only `tb:columns` with 52 zeros.
+- `tb:functiontable`, with its own `xmlns:tb="urn:TI.FunctionTable"`: `defaultColumnWidth` 70,
+  `defaultIndependantStartValue` 0.0, `defaultIndependantStepValue` 1.0, `defaultIndependantAutoModeValue` 1,
+  `defaultDependantAutoModeValue` 1, then `tb:table/tb:columns` with two columns. `function table independant
+  column`: native 70, width 68, characters 8.000000, flags 0, `nvColumnWidth` 45, `autoSize` 1. `function table
+  dependant column`: native 234, width 68, characters 8.000000, flags 0, `nvColumnWidth` 0.
+
+**Columns [files].**
+
+- Children in order: `globalName` (only when the column is named), `columnWidthNative`, `columnWidth`,
+  `columnCharWidth`, `columnFlags` 0, `formula` (formula columns only), `cells`.
+- Width triple: `columnWidthNative` = `columnWidth` + 2; `columnCharWidth` = (`columnWidth` − 4) / 8, written with
+  six decimals (`59` → `61`, `6.875000`; `72` → `74`, `8.500000`; `110` → `112`, `13.250000`).
+- A column formula is stored with its `=`, and list names in it carry a quote mark:
+  `=QuadReg('xcoord,'ycoord,1 ): CopyVar Stat.RegEqn,'f2: CopyVar Stat., Stat2.`. Such a column is
+  `type="formula-column"`, and its results are cells of the same form as typed numbers, at most 14 significant
+  digits.
+- A named column has a list variable of the same name in the problem's `sym` (`t="1"`) holding the column's
+  values; an empty named column has `{}`. Naming column A `xs` with 1, 2, 3 in it adds `globalName` and
+  `<e t="1" f="0" c="0"><n>xs</n><v>{1,2,3}</v></e>` **[TI]**.
+
+**Cells and entries.**
+
+- _Getting Started_ stores a typed number as its own formula: `formula` `=0.5377358490566`, `data`
+  `0.5377358490566`; strings keep their quotes in both (`="Title"`, `"Title"`); negative numbers use U+2212 in
+  both **[files]**.
+- TI 6.3 writes no `=` for a typed entry and stores it unevaluated, the same text in `formula` and `data`: `1`,
+  `1/3`, `2+3`, `qq`, `x+1`, `2/4`, `12345678.123456`, `"abc"` (quotes kept). It rewrites `-5` as `−5` and `1.50`
+  as `1.5` **[TI]**.
+- The grid shows a number entry evaluated and right-aligned (`2/4` shows `1/2`). Other entries show as typed and
+  left-aligned (`2+3`, `x+1`, `qq`; `"abc"` shows `abc`) **[TI]**.
+- A formula entry keeps its text in `formula` and its result in `data`: `=a1*2` / `2`, `=$a$1+1` / `2`,
+  `=sum(a1:a3)` / `6` **[TI]**.
+- A gap in a named column is a cell `formula` `_`, `data` `_`; the list holds `_` (`{1,2,3,_,5}`). A formula
+  column's results are cells `=2` / `2`, a void result `_` / `_` **[TI]**.
+- A bound column that the Calculator changes (`xs:={4,5}`) gets cells `=4` / `4`, and its rows past the new length
+  go. A column named after an existing list takes its values the same way. Formulas that read the column follow in
+  the same save: `=xs+1` in column C gets `=5`, `=6`, and `=a1*2` in D1 gets `8` **[TI]**.
+- Naming a second column after a list that a column already holds opens `Link Error` (`Cannot link to same
+  list/variable twice`); the column stays unnamed **[TI]**.
+- Insert ▸ Insert Row on A2 inserts a row in every column. Named and formula columns get a `_` cell at row 2, and
+  their lists a `_` (`{4,_,5}`). References at or below the row shift: `=sum(a1:a3)` becomes `=sum(a1:a4)`;
+  `=$a$1+1` and `=a1*2` stay **[TI]**.
+- Data ▸ Generate Sequence with u(n) = `n^2`, n0 1, nMax 5 (nStep 1, no initial terms, no ceiling) sets the column
+  formula `=seqgen(n^2,n,u,{1,5},{},1)` and the cells `=1` to `=25` **[TI]**.
+
+**Statistics output [TI].** One-Variable Statistics of `xs` (column A), run from B1 with `1st Result Column:` `c[]`,
+writes two columns. C, a cell column, gets the labels as string formula cells: `="Title"` / `"Title"`, then `x̄`,
+`Σx`, `Σx²`, `sx := sₙ₋₁x`, `σx := σₙx`, `n`, `MinX`, `Q₁X`, `MedianX`, `Q₃X`, `MaxX`, `SSX := Σ(x-x̄)²`, with
+the private-use glyphs U+F003 and U+F043 for x̄ and ₙ. D becomes a formula column `=OneVar(xs,1): CopyVar Stat.,
+Stat1.` with `="One-Variable Statistics"` in row 1 and the values `=3.` to `=10.` below it. `sym` gets every
+`stat.*` variable and a `stat1.*` copy of each.
+
+**Colour [files].** `tb:color version="2.0"` holds `tb:columns`, 52 hex digits, and on one page `tb:cells`, base64
+of 1041 zero bytes. One page has `F886` followed by zeros; the layout is not decoded.
+
+**Round trip [TI].** TI opened and saved a page written by Nspire Desktop (a named column with a `_` gap, a
+formula column with `=v` and `_` cells, `=a1*2`, `2+3`, `"abc"`, `−5`, width 100, an inserted column) with every
+field kept. Its one change: the function table's independent column, `nvColumnWidth` 45 becomes 50.
+
 ### 7.7 Graphs & Geometry (`TI.GeoGrapher`)
 
 `gg:fig` with `gg:objs` (the construction: functions, points, constraints), `gg:geos`, `gg:geou`, view
@@ -876,7 +1026,8 @@ fields (`gg:w`, `gg:h`, `gg:vpx`, `gg:vpy`, `gg:scle`, …), animation and trace
 **[files]**. Graphed functions also exist as `sym` functions (`f1`, `f2`, … with `p="x"`) **[files]**.
 
 The rest of this section was read from documents TI 6.3.0.119 saved with one feature each (Handheld page size,
-default settings): a new Graphs page, f1 to f12, a hidden function, every Zoom item.
+default settings): a new Graphs page, f1 to f12, a hidden function, every Zoom item, Window Settings, the Analyze
+Graph items, and a new Geometry page with points and a circle.
 
 **Widget [TI].**
 
@@ -968,10 +1119,202 @@ one step off in red; `sym` `c` has the plain value **[TI]**:
 - End values show two decimals at most (`6.67`, `13.33`, `107.02`, `−13`); whole multiples of π show as `2*π`
   (drawn `2·π`) **[TI]**.
 
+**Tick steps [TI].** Let S be the axis span scaled to a 320-pixel axis: the x span, or the y span × 1.5 on a
+handheld page. The steps TI wrote after Window Settings, Zoom In and Zoom Out:
+
+| S                                               | Step |
+|-------------------------------------------------|------|
+| 10 (Zoom In)                                    | 0.2  |
+| 11.5, 12, 12.5, 12.57, 13.3, 15, 16, 17, 18, 19 | 0.5  |
+| 19.5, 20, 24, 30, 40, 45                        | 1    |
+| 50, 55, 60, 63.9, 110                           | 2    |
+| 120, 180                                        | 5    |
+
+The step changes from 0.2 to 0.5 between 11 and 11.5, to 1 between 19 and 19.5, to 2 between 45 and 50 and to 5
+between 110 and 115: the same rule repeats by tens. No single minimum gap between tick marks explains it.
+
+**Entry line [TI].** Ctrl+G shows the entry line without marking the document changed; `ToolGrapher/vis` is written
+when the document is saved.
+
+**Analyze Graph [TI].** Zero, Minimum, Maximum, Inflection and Intersection each add four objects:
+
+- `point`, `par` the graph (Intersection: both graphs), constructor `pgrng` (`pggrng` for Intersection): `min`,
+  `max` (the bounds as clicked, in whole handheld pixels), `poi` (1 zero, 2 minimum, 3 maximum, 4 inflection,
+  5 intersection), `rgt` 1, `frtx` `frty` `scdx` `scdy` 0; then `x` `y` (page units), `acol` 65536, `adst` 0, `ansy`
+  0, `asho` 1, `aloc` 0, `lbl` empty, `stat` 0.
+- Two `number` objects, `par` = the point and the axes (`31 1 `), `coord_p/ty` 0 (x) and 1 (y), `num` the value
+  (13 decimals: `3.1415926535898`, `−1.9984014443253−13`), `cpr` 0, `anst` 0, `apre` 4, `aloc` 0, `asho` 1, `acol`
+  65536, `tge` empty, `anfc` 1, `stat` 16.
+- `text`, `par` = both numbers and the axes, `an_text_` (`dx` 0, `dy` −0.3, `t` 0, `px` `py` = the point's x and
+  y − 0.1875), `chrs` five runs, one per line: `4 1 2 1 0 0 (`, `1 2 1 0 0 1 3.142`, `5 3 2 1 0 0 ,`,
+  `2 4 1 0 0 2 0`, `3 5 2 1 0 0 )`; `x` `y` the point's page position (y 0.3 lower), `w`, `h` 2.2138364779874,
+  `atco` 1. TI shows it as `(3.142, 0)` below and right of a black dot.
+
+The other Analyze Graph items:
+
+- dy/dx: a `point` `pton_g` on the graph (`t` = x, `rstv` 0, `eqnm` 1, `gcrx` `gcry` `aani` `aanb` `sg` 0), a
+  `number` `dydx_g` (`par` the graph and the point, `acol` 0) and a `text` `text_` that shows it (`0.5179`).
+- Integral: two bound points, a `number` `intg_g` (`par` the graph and both points), its `text_` (`t` 0.5) and an
+  `integral_hint` (`afco` 12632512, the grey fill).
+- A bound that snapped to a point of interest is a `point` `obj_seq` (`i` the index) on a `sequence` `pts_lg`
+  (`par` the x axis and the graph, `xmin` `xmax` the window). A bound on the x axis is a `point` `pton_a` (`type`
+  1, `t` = x).
+- Bounded Area: two `pton_g` points, a `number` `area_gg` (`par` both graphs and both points), its `text_` and an
+  `area_hint`.
+
+**Round trips [TI].** TI opened Graphs pages written by Nspire Desktop (eight functions; a ±2π by −3…10 window with
+one function hidden; a Calculator page with `a:=2` and a Graphs page with f2 = a·x) without a message and drew
+every graph in its colour. The entry line showed `f9(x)=` after f1…f8. It kept every `expression`, `graph`,
+`label` and `sym` field and worked out again on open:
+
+- `srfx`, `srfy`, `vpx`, `vpy` and every `x` `y` `w` `h` of labels and texts (its own text metrics), label `t` and
+  `dy` (it moved sin(x)'s label above its maximum);
+- the tick steps (above);
+- `acol` of `axes_system` and the six `number` objects, 0 to 1 (pages TI made save 0);
+- end values of a window typed by value, as decimals (`6.28`, `−6.28`; only Zoom ▸ Trig shows `2*π`);
+- an empty `guid`, which gets a fresh one.
+
+For a Graphs page it did not show before the save, TI wrote the axes 15.9 units wide and a hidden function's
+`graph/expr` in linear form (`x^2-3`; `expression/expr` kept `x^(2)-3`), with `ToolGrapher/vis` 0.
+
+**Geometry view [TI].** A Geometry page is a Graphs page with `fig/mode` 2: both views share one construction, and
+`mode` says which one the page shows.
+
+- A new Geometry page has the same 21 analytic-window objects as a new Graphs page, with a small window rectangle:
+  `srfx` 37.9622641509434, `srfy` 44.0251572327044, `srfw` 9.6, `srfh` 7.104, `fsmo` 1, axis `sm1`/`sm2` ±4.8 and
+  ±3.552, tick steps 2. The page shows no axes (View has Show Analytic Window).
+- Page fields: `anim` 0, `vpx` 33.9622641509434, `vpy` 59.9245283018868, `geos` 1, `geou` cm, `mode` 2, `gcid` −1
+  (ASCII minus), `prek` 1; `tool/ToolScale` `len` 20, `vis` 1 (the scale `1 cm` at the top right).
+- One handheld pixel is 16/159 page units (318 px = 32 units). A one-line label is 352/159 high; the width of `A`
+  176/159.
+- `vpx`, `vpy` are the top left corner of the visible page (page units, y up). A click `hx`, `hy` handheld pixels
+  from the page's top left corner makes a point at (`vpx` + `hx`·16/159, `vpy` − `hy`·16/159). A drag on the empty
+  page pans: it moves `vpx` and `vpy`, and objects keep their coordinates.
+- `geos` is page units per length unit, `geou` the unit: a length shows as page distance / `geos` in `geou`. A
+  segment 8 units long at `geos` 0.5 shows `16 cm` (`num` 15.9999937190998).
+
+Every object holds `id`, `par` (the parent ids, each followed by a space; absent without parents), one element
+that names its constructor and holds its parameters, then the attributes, `lbl`, `stat`, `gpid` 0, `pin` 0 and the
+empty `lhf`, `dlc`, `dfc`, `dbc`. Ids follow the 21 analytic objects (22, 23, …):
+
+| Class      | Constructor    | Parents            | Fields                                                                                                  |
+|------------|----------------|--------------------|---------------------------------------------------------------------------------------------------------|
+| `point`    | `point_`       | none (free point)  | `x` `y`, `acol` 65536, `adst` 0, `ansy` 0, `asho` 1, `aloc` 0, `lbl` (the name), `stat` 0               |
+| `point`    | `pton_l`       | a line             | in `pton_l`: `t` (page units from the line's point), `rstv`, `aani`, `aanb`, `sg`; then as a free point |
+| `circle`   | `circle_p`     | the centre         | in `circle_p`: `r` (page units); `alco` 65536, `afco` 268435199, `apst`, `apth`, `asho`, `aces` 0       |
+| `segment`  | `seg_pp`       | two points         | `smrt` 0, `sm1` −6, `sm2` 6, `alco`, `acst`, `apst`, `apth`, `asho`, `ales`                             |
+| `line`     | `perpline_lp`  | a segment, a point | the perpendicular through the point; `smrt` 1, then as a segment                                        |
+| `triangle` | `triangle_ppp` | three points       | `alco` line colour, `afco` fill colour, `apst`, `avst`, `apth`, `asho`                                  |
+| `label`    | `lbl_p`        | a point            | in `lbl_p`: `t`, `dx` `dy`; `chrs` = `1 1 3 0 0 0` and the name, `x` `y` (top left) `w` `h`, `atco`     |
+| `number`   | `length_s`     | a segment          | in `length_s`: `untx`, `unty`; `num` the length in `geou`, `apre` 3, `acol`                             |
+| `text`     | `text_`        | a number           | in `text_`: `dx`, `dy`, `t`; `chrs` `1 1 1 0 0 1 16 cm` and a line break; `x` `y` `w` `h`               |
+
+- TI 6.3 writes a new free point in black (65536), without the `xx`, `xy`, `qy`, `qr` that the points of _Getting
+  Started_ (an older version) have.
+- The Circle tool makes `circle_p`: the centre point and a radius, not a point on the circle. TI takes clicks in
+  whole handheld pixels: a radius clicked 22 handheld pixels from the centre is `r` 2.2138364779874.
+- A point's name is its `lbl`. A separate `label` object (`lbl_p`, `par` the point) draws it, with its top left
+  corner at the point plus (`dx`, `dy`).
+- Line and point colours are stored as in Graphs, with bit 16 flipped (65536 is black, 65791 blue). Fill colours
+  (`afco`) seem to flip bit 8 instead: 2003455 is `0x1E90FF`, and a new circle's 268435199, above 24 bits, is no
+  fill **[inferred]**.
+- A measurement's `text` (`text_`, `par` the number) holds the value as shown and the unit after a space
+  (`16 cm`). A hidden object keeps its place with `asho` 0.
+
 ### 7.8 Data & Statistics (`TI.DataGrapher`)
 
 `dg:DG_WIDGET` with `DG_DATASRC`, `DG_GRAPH`, `WIDGET_DATA`, `Width`, `Height`, `DC_Listen`, and
-`dg:wdgt type="D2EditorVtbl"` children **[files]**. Data comes from `sym` lists. Not decoded here.
+`dg:wdgt type="D2EditorVtbl"` children **[files]**. Data comes from `sym` lists.
+
+The rest of this section was read from documents TI 6.3.0.119 saved with lists `num` = {1,2,2,3,3,3,4,5}, `num2` =
+{2,3,1,4,5,3,6,7} and `zcat` = {"a","b","a","c","b","a","c","a"} stored from a Calculator page **[TI]**.
+
+**Widget [TI].**
+
+- `wdgt type="TI.DataGrapher" ver="1.0"`, prefix `dg`. Children in order: `DG_WIDGET`, `mFlags`, `value` 4, then
+  empty `wdgt type="D2EditorVtbl"` elements: 7 on a new page, 10 while a box plot, histogram or normal
+  probability plot is shown.
+- `mFlags` is 3072 on a page TI 6.3 creates; _Getting Started_ has 2048 **[files]**.
+- `DG_WIDGET` holds, in order: `WIDGET_DATA` (the fixed text `This is the DataGrapher widget data.`), `Height` 212,
+  `Width` 318, `DC_Listen` 0, `DG_DATASRC`, `DG_GRAPH`. Each `*_DATA` element holds a fixed English sentence
+  (`This is the DG graph data: the graph rectangle`, `This is the DG plot data`, `This is the DG axis data`).
+- `DG_GRAPH`: `GRAPH_DATA`, `top` 0, `bottom` 212, `left` 0, `right` 318 (handheld pixels), then `XAttr` and `YAttr`
+  when set, one `DG_PLOT`, and two `DG_AXIS` (`Orientation="horizontal"`, then `"vertical"`).
+- `DG_PLOT`: `PLOT_DATA`, `PlotType`, `PlotType2`, `top`, `bottom`, `left`, `right` (the plot rectangle), `sortOrder`
+  0, `MinWorldX`, `MaxWorldX`, `MinWorldY`, `MaxWorldY`, `Caption`, `FreqAttr` (one space), `FreqType` 3,
+  `ShowLeastSquareLine` 0, `ShowMoveableLine` 0, then the elements of the plot type, then `PlotInstance type="N"`.
+- `DG_AXIS`: `AXIS_DATA`, `top`, `bottom`, `left`, `right`, `AxisMin`, `AxisMax` (pixel ends), `WorldMin`,
+  `WorldMax`, `LockedZero`, `FrequencyAxis`, `TicsEnabled`, `ScaleMode`, `ScaleMode2`, `ScaleMode3`, `LabelMode
+  value="0"` with the text `None`, then `Label` (the axis title) when the axis has one.
+
+**Numbers [TI].** World values are written as C's `%.15E` with a five-digit exponent (`4.000000000000000E-00001`,
+`1.840944653897490E+00000`); zero is `0.00000`. The minus is ASCII `-`. The last digit can differ from the plain
+sum (data 1–7 padded by 0.6 gave `7.599999999999999E+00000`); the values are display caches (see Ranges), so a
+writer can round normally.
+
+**A new page [TI].** One plot of type 5 (`PlotType galileoType="5"` with the text `>0`, `PlotType2` 5,
+`PlotInstance type="5"`), plot rectangle 20, 0, 318, 192, worlds 0 to 1, `Caption` one space. The horizontal axis
+band is 192–212, the vertical band 0–20; `TicsEnabled` 0, `ScaleMode*` 3. Once the problem has lists, the page
+shows the case plot: one dot per case, with `Caption` set to a list name and that list in `DG_DATASRC`.
+
+**Data source and axes [TI].**
+
+- `DG_DATASRC` holds one `DG_ATTRIBUTE` per list the page has used: `AttrName`, then for a string list one `Color
+  value="RGB"` per category in order of first appearance (text = the category), for a numeric list one empty
+  `Color value="2003455"`.
+- Category colours in order: 2003455 (`0x1E91FF`), 16751155 (`0xFF9933`), 33024 (`0x008100`). Data points are
+  drawn in `0x1E91FF` with a black edge.
+- A list on the x axis: `XAttr intPlace="1" place="XAxis" intRole="1" role="PrimaryNumeric"` with the list name as
+  text, after `right` of `DG_GRAPH`. A string list on the y axis of a numeric plot splits it by category: `YAttr
+  intPlace="2" place="YAxis" intRole="6" role="SplitNominal"` after `XAttr`. The axis gets `Label` = the list name.
+
+**Plot types (one numeric x) [TI].**
+
+| Plot                    | galileoType | text | PlotType2 | plot left | Elements of the plot type                                     |
+|-------------------------|-------------|------|-----------|-----------|---------------------------------------------------------------|
+| case plot (none)        | 5           | `>0` | 5         | 20        |                                                               |
+| Dot Plot                | 1           | `>1` | 1         | 20        |                                                               |
+| Histogram               | 2           | `>2` | 2         | 40        | `Histogram` (before `PlotInstance`)                           |
+| Box Plot                | 3           | `>3` | 3         | 20        | `WhiskerType` 1 (before `PlotInstance`)                       |
+| Normal Probability Plot | 6           | `>1` | 6         | 61        | `PlotElement ElementType="Function"` (the fitted line, below) |
+
+- A numeric x moves the plot bottom and the top of the horizontal band from 192 to 170; the vertical axis gets
+  `bottom` and `AxisMax` 170. The horizontal axis gets `TicsEnabled` 1, `ScaleMode3` 5 and its world range.
+- A plot with a vertical scale widens the vertical band: plot `left`, horizontal axis `left` and `AxisMin`, and
+  vertical axis `right` become 40 (histogram), 61 (normal probability) or 41 (a split variable).
+- Box plot: the vertical axis gets `LockedZero` 1.
+- Histogram: `Histogram` holds `Orientation` 1, `BinWidth`, `BinEdge`, `BinAlignment`, `BinRanges` (empty); data
+  1–7 gave width 1, edge 1, alignment 0. Vertical axis: `LockedZero` 1, `FrequencyAxis` 1, `TicsEnabled` 1,
+  `ScaleMode*` 0, `Label` `Frequency`, world 0 to 2.3 for a highest bin of 2.
+- Normal probability: `PlotElement ElementType="Function"` with `FunctionType value="11"` `QuantileFunction`,
+  `FunctionSubType value="26"` `NormalQuantile`, empty `Association`, `Expression`
+  `(zzz_dummy-3.875\u{F000}+0)/2.03100960116\u{F000}+0` (the mean and the sample standard deviation sx to 12
+  digits, each followed by U+F000), `IndependentVar` `zzz_dummy`, `Orientation` horizontal, `TextDisplay`
+  (`TextLeft` 189, `TextTop` 93, `TextRight` 273, `TextBottom` 139, `TextLine1` `y = (x-3.875)/2.03101`, then
+  `AutoPlacementDisabled`, `TextPositioned`, `TextEditable`, `TextPersistent` 0), `TextFixed` 1, `DrawSquares` 0,
+  `ColorPlotLine` 65536. Vertical axis: `FrequencyAxis` 1, `TicsEnabled` 1, `ScaleMode2` and `ScaleMode3` 4, world
+  ±1.840944653897490.
+
+**Ranges [TI].**
+
+- A numeric axis spans the data with 10 % of the data range added at each end: data 1–7 gives 0.4 to 7.6.
+- Normal probability: the expected z of the i-th of n sorted values is invNorm((i − 0.5)/n). The vertical axis
+  spans ±1.2 × the largest |z|; for n = 8 that is ±1.840944653897490, 7e-10 above 1.2 × the exact invNorm(1/16), so
+  TI's invNorm is an approximation. The fitted line uses the sample standard deviation sx (n − 1), not σx.
+- Histogram: the horizontal axis spans the bins from the first edge to one bin past the last data bin, with half a
+  bin added at each end (bins 1 to 9: 0.5 to 9.5); the frequency axis runs from 0 to 1.15 × the highest bin.
+- `MinWorldX` … `MaxWorldY` of the plot are caches: TI leaves old values in them after a plot type change.
+
+**Round trip [TI].** TI opened five pages written by Nspire Desktop (empty, dot plot, split box plot, histogram,
+normal probability) without a message, drew the same plots, and kept every field on Save As. It changed only:
+
+- the last digit of `WorldMin` and `WorldMax`, which it maps through pixels (`4.000000000000001E-00001`);
+- the `D2EditorVtbl` count (10 while a box plot, histogram or normal probability plot is shown, 7 otherwise);
+- for a split box plot, `sortOrder` 1 and the vertical axis back to 0 to 1 with `FrequencyAxis` 0. A split dot
+  plot keeps `sortOrder` 0 and `FrequencyAxis` 1. Each category gets a box in its colour, with modified whiskers.
+
+Not observed yet: scatter and X-Y line plots (a numeric y), a categorical x (dot chart, bar chart, pie chart),
+regressions, the movable line, Plot Value and Plot Function, window settings.
 
 ### 7.9 Question (`TI.QuestionApp`)
 
@@ -1136,7 +1479,9 @@ missing `cardIntendedData` by a one-variable difference (rows 1 and 2), not by a
 
 Still open:
 
-1. A §8.3 module in `/PyLib` is importable from another document; whether the name rule matters.
+1. A §8.3 module in `/PyLib` is importable from another document; whether the name rule matters. On 2026-12-05 a
+   module copied into `/PyLib` gave `ImportError` ("no module named") in a program of another document, also after
+   Tools ▸ Reinitialize Shell; TI's Refresh Libraries was not run **[HW]**.
 2. The calculator ignores the `py:dirf` value (0 vs −10000000) and the central directory attributes.
 3. Behaviour on a document whose method 13 CRC is wrong in both conventions (to learn whether CRCs are
    checked at all).
@@ -1153,8 +1498,8 @@ Still open:
 | Program Editor / libraries | name, type, visibility, full source (`pe:laststoredexpr`; `sym` `t=6/7` definitions with parameters)                                    | —                                                                                                                  |
 | Lua                        | script source, `TITLE`, API level, images                                                                                               | running it (needs a Lua 5.1 VM plus TI's `gc`/`platform` API)                                                      |
 | Lists & Spreadsheet        | grid of columns: names, formulas, cell formulas and values; bound columns from `sym` lists                                              | spreadsheet recalculation                                                                                          |
-| Graphs & Geometry          | functions defined in `sym` (could be plotted); window size fields                                                                       | the construction in `gg:objs` (points, objects, constraints)                                                       |
-| Data & Statistics          | data source list names and their values from `sym`                                                                                      | plot configuration                                                                                                 |
+| Graphs & Geometry          | functions defined in `sym` (could be plotted); the window; the points, lines, circles, triangles and measurements of §7.7               | constructions not in §7.7 (transformations, loci, animation)                                                       |
+| Data & Statistics          | data source list names and their values from `sym`; the plot types and axes of §7.8                                                     | plots with a numeric y or a categorical x                                                                          |
 | Question                   | question text, choices, answer type                                                                                                     | `crct` (correct answer) should be hidden by default                                                                |
 | Vernier DataQuest          | run lists from `sym`                                                                                                                    | app state                                                                                                          |
 | Variables (`sym`)          | all variables per problem with type and value                                                                                           | —                                                                                                                  |
@@ -1249,10 +1594,9 @@ A §8.2 document built by the probe writer before `cardIntendedData` was added (
    sample exists in the corpus.
 6. Which OS version first accepts each document version (`0600`, `0601`, `0700`, `0900`, `0901`, `0905`).
 7. Mapping of TI Private Use Area characters in math text, and the 2D math layout rules.
-8. Graphs & Geometry and Data & Statistics object models (needed only for a richer preview).
+8. The Graphs & Geometry objects and Data & Statistics plots not yet in §7.7 and §7.8.
 9. `imgsize` in Document.xml and the BMP naming rule (does the handheld care if the name is arbitrary?).
-10. How `h1 h2 w1 w2` encode moved dividers in general (one two-pane case is in §6.3), and which fields a resized
-    Notes image changes (§7.1).
+10. ~~Moved dividers and resized Notes images~~: answered in §6.3 and §7.1.
 
 ## 13. Sources and licences
 
