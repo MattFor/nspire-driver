@@ -20,7 +20,8 @@ use crate::types::{DeviceInfo, DirEntry, EntryKind, Key, Progress, Screenshot, V
 pub struct Options {
 	/// Time sent in the CX II handshake (protocol.md §5.6). It does not set the handheld's file clock.
 	pub time: TimeSource,
-	/// How long to wait for a reply to a request. OS installation waits at least 60 s.
+	/// How long to wait for a reply to a request. As in TI's software, a file request waits at least 62 s (152 s
+	/// for the first data of a read) and OS installation at least 62 s for each reply.
 	pub timeout: Duration,
 	/// Close the modal dialog that OS 5 and later show after a successful [`Calculator::write_file`],
 	/// [`Calculator::read_file`] or [`Calculator::delete_file`] (see [`Device`]). Costs about half a second per
@@ -55,10 +56,12 @@ pub fn is_key_transfer(family: Family, data: &[u8]) -> bool {
 	};
 	packet.is_some_and(|(p, _)| p.dst_sid == sid::KEYS && p.data.len() == 26 && p.data[4..6] == [0x08, 0x02])
 }
-/// After the last chunk of a PutFile the handheld writes to flash before it answers.
-const PUT_FINAL_TIMEOUT: Duration = Duration::from_secs(30);
-/// OS installation (§2.7).
-const OS_TIMEOUT: Duration = Duration::from_secs(60);
+/// TI's wait for the reply to any file-service request (§2.7).
+const FILE_TIMEOUT: Duration = Duration::from_secs(62);
+/// TI's wait for the first data of a GetFile (§2.7).
+const FIRST_DATA_TIMEOUT: Duration = Duration::from_secs(152);
+/// TI's wait for each reply during OS installation (§2.7).
+const OS_TIMEOUT: Duration = Duration::from_secs(62);
 /// After 100 %: how long to wait for further progress frames before treating the handheld as rebooting.
 const OS_TAIL: Duration = Duration::from_secs(2);
 /// The transfer dialogs appeared 180-260 ms after the final status on OS 6.4; a screenshot takes about 90 ms.
@@ -179,17 +182,13 @@ impl<T: Transport> Session<'_, T> {
 	}
 
 	/// A status reply that must be `FF 00`.
-	fn expect_ok_timeout(&mut self, op: &str, path: &str, timeout: Duration) -> Result<()> {
-		let d = self.recv_timeout(timeout)?;
+	fn expect_ok(&mut self, op: &str, path: &str) -> Result<()> {
+		let d = self.recv()?;
 		match status(&d) {
 			Some(OK) => Ok(()),
 			Some(code) => Err(status_error(code, op, path)),
 			None => Err(unexpected(op, path, &d)),
 		}
-	}
-
-	fn expect_ok(&mut self, op: &str, path: &str) -> Result<()> {
-		self.expect_ok_timeout(op, path, self.timeout)
 	}
 
 	/// Data part of the next packet carrying `cmd` + one record byte `record`, skipping late replies to
@@ -418,11 +417,16 @@ impl<T: Transport> Device<T> {
 		service: u16,
 		f: impl FnOnce(&mut Session<'_, T>) -> Result<R>,
 	) -> Result<R> {
+		let timeout = if service == sid::FILE {
+			self.opts.timeout.max(FILE_TIMEOUT)
+		} else {
+			self.opts.timeout
+		};
 		let mut s = Session {
 			link: &mut self.link,
 			service,
 			client,
-			timeout: self.opts.timeout,
+			timeout,
 		};
 		let result = f(&mut s);
 		let closed = if self.link.is_broken() {
@@ -627,8 +631,11 @@ impl<T: Transport> Calculator for Device<T> {
 			progress(Progress { done: 0, total });
 			s.send(vec![file::OK])?;
 			let mut data = Vec::with_capacity(total.min(16 << 20) as usize);
+			let reply = s.timeout;
+			s.timeout = reply.max(FIRST_DATA_TIMEOUT);
 			while (data.len() as u64) < total {
 				let chunk = s.recv_cmd(file::CONTENTS, "read", path)?;
+				s.timeout = reply;
 				if chunk.is_empty() || (data.len() + chunk.len()) as u64 > total {
 					return Err(Error::Protocol(format!(
 						"read {path}: chunk of {} bytes at {} of {total}",
@@ -702,7 +709,7 @@ impl<T: Transport> Calculator for Device<T> {
 				done += c.len() as u64;
 				progress(Progress { done, total });
 			}
-			s.expect_ok_timeout("write", path, PUT_FINAL_TIMEOUT)
+			s.expect_ok("write", path)
 		})?;
 		if dismiss {
 			self.dismiss_dialog();

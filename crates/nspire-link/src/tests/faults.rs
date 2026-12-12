@@ -47,10 +47,11 @@ fn nnse_retransmits_until_acknowledged() {
 }
 
 #[test]
-fn nnse_gives_up_after_five_sends_then_resets() {
+fn nnse_gives_up_after_fifty_sends_then_resets() {
 	let mut b = Nnse::with_handshake();
 	b.host_noack(0x8000, sid::ECHO, b"x", OPT_ACK);
-	for _ in 0..4 {
+	// TI's limit: 50 sends, 1.2 s apart.
+	for _ in 0..49 {
 		b.host_noack(0x8000, sid::ECHO, b"x", OPT_ACK | OPT_RETRANSMIT);
 	}
 	// The next request resets the transport, runs the handshake again and starts over at client 8000.

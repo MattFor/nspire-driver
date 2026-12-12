@@ -68,6 +68,16 @@ pub enum Fault {
 		/// How many ACKs.
 		count: u32,
 	},
+	/// Hold back the next `count` NavNet messages from device service `service` by `delay`, as a slow handheld
+	/// does (later output queues behind them).
+	SlowReplies {
+		/// Device service ID, such as 0x4060 (files).
+		service: u16,
+		/// Extra latency.
+		delay: Duration,
+		/// How many messages.
+		count: u32,
+	},
 	/// Process the next `count` host frames but send no ACK for them. libnspire reports a missing NNSE ACK
 	/// as "Busy", which is what the real CX II-T CAS once answered for one file.
 	WithholdAcks {
@@ -130,6 +140,7 @@ impl Faults {
 			| Fault::CorruptChecksum { count, .. }
 			| Fault::Duplicate { count, .. }
 			| Fault::DelayAcks { count, .. }
+			| Fault::SlowReplies { count, .. }
 			| Fault::WithholdAcks { count }
 			| Fault::Garbage { count } => {
 				*count = count.saturating_sub(1);

@@ -553,8 +553,18 @@ impl Device {
 		self.pump();
 	}
 
-	/// Send a NavNet message from device service `src_sid` to host client `dst_sid`.
-	pub(crate) fn send_nav(&mut self, src_sid: u16, dst_sid: u16, data: Vec<u8>, delay: Duration) {
+	/// Send a NavNet message from device service `src_sid` to host client `dst_sid`, applying
+	/// [`Fault::SlowReplies`].
+	pub(crate) fn send_nav(&mut self, src_sid: u16, dst_sid: u16, data: Vec<u8>, mut delay: Duration) {
+		let slow = |f: &Fault| matches!(f, Fault::SlowReplies { service, .. } if *service == src_sid);
+		let mut extra = None;
+		if let Some(Fault::SlowReplies { delay: d, .. }) = self.faults.armed.iter().find(|f| slow(f)) {
+			extra = Some(*d);
+		}
+		if let Some(d) = extra {
+			self.faults.take(slow);
+			delay += d;
+		}
 		let src_addr = self.nav_addr;
 		self.enqueue(
 			OutKind::Nav {
@@ -934,6 +944,7 @@ impl SimCalculator {
 				| Fault::CorruptChecksum { count: 0, .. }
 				| Fault::Duplicate { count: 0, .. }
 				| Fault::DelayAcks { count: 0, .. }
+				| Fault::SlowReplies { count: 0, .. }
 				| Fault::WithholdAcks { count: 0 }
 				| Fault::Garbage { count: 0 }
 		);

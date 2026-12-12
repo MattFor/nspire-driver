@@ -724,6 +724,90 @@ fn stalled_calculator_times_out_then_recovers() {
 	}
 }
 
+/// Device service of the file requests.
+const FILES: u16 = 0x4060;
+
+fn slow_files(secs: u64) -> Fault {
+	Fault::SlowReplies {
+		service: FILES,
+		delay: Duration::from_secs(secs),
+		count: 1,
+	}
+}
+
+/// TI's waits (§2.7): 62 s for a file reply, 152 s for the first data of a read. In simulated time.
+#[test]
+fn slow_file_replies_wait_as_long_as_ti() {
+	for p in both() {
+		let label = format!("{:?} config {}", p.model, p.usb_config);
+		let (sim, mut dev) = connect(p);
+		sim.add_file("/a.tns", &data(4000)).unwrap();
+		let wall = std::time::Instant::now();
+		sim.inject(slow_files(55));
+		dev.list_dir("/").unwrap_or_else(|e| panic!("{label}: {e}"));
+
+		let (start, arm) = (sim.now(), sim.clone());
+		let got = dev.read_file("/a.tns", &mut |pr| {
+			// The size has arrived; the next file message is the first data.
+			if pr.done == 0 {
+				arm.inject(slow_files(140));
+			}
+		});
+		assert_eq!(got.unwrap_or_else(|e| panic!("{label}: {e}")), data(4000), "{label}");
+		assert!(sim.now() - start >= Duration::from_secs(140), "{label}");
+
+		sim.inject(slow_files(70));
+		let e = dev.list_dir("/").unwrap_err();
+		assert!(matches!(e, Error::Transport(TransportError::Timeout)), "{label}: {e}");
+		assert!(
+			wall.elapsed() < Duration::from_secs(5),
+			"{label}: waits must pass in the transport's time"
+		);
+	}
+}
+
+/// TI resends an unacknowledged NNSE frame every 1.2 s for 60 s before it gives up (§5.5).
+#[test]
+fn unacknowledged_frames_are_resent_for_60_s() {
+	let (sim, mut dev) = connect(Model::NspireCx2TCas.profile());
+	sim.inject(Fault::Stall);
+	sim.clear_frames();
+	let start = sim.now();
+	let e = dev.info().unwrap_err();
+	assert!(matches!(e, Error::Transport(TransportError::Timeout)), "{e}");
+	let elapsed = sim.now() - start;
+	assert!(
+		elapsed >= Duration::from_secs(59) && elapsed < Duration::from_secs(61),
+		"{elapsed:?}"
+	);
+	let sends = sim.frames().iter().filter(|f| f.direction == Direction::Out).count();
+	assert_eq!(sends, 50);
+}
+
+/// The long waits only hold while the calculator is on the bus: one that leaves fails the request at once.
+#[test]
+fn a_vanished_calculator_fails_at_once() {
+	for p in both() {
+		let label = format!("{:?} config {}", p.model, p.usb_config);
+		// While a slow reply is due.
+		let (sim, mut dev) = connect(p.clone());
+		sim.inject(slow_files(50));
+		sim.set_auto_power_off(Some(Duration::from_secs(3)));
+		let start = sim.now();
+		let e = dev.list_dir("/").unwrap_err();
+		assert!(is_disconnect(&e), "{label}: {e}");
+		assert!(sim.now() - start < Duration::from_secs(5), "{label}");
+		// While a frame waits for its ACK.
+		let (sim, mut dev) = connect(p);
+		sim.inject(Fault::Stall);
+		sim.set_auto_power_off(Some(Duration::from_secs(1)));
+		let start = sim.now();
+		let e = dev.info().unwrap_err();
+		assert!(is_disconnect(&e), "{label}: {e}");
+		assert!(sim.now() - start < Duration::from_secs(2), "{label}");
+	}
+}
+
 #[test]
 fn storage_full() {
 	for p in both() {

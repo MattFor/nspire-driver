@@ -219,9 +219,13 @@ CX II; configuration 2 is useful to test classic-framing code against real hardw
 | TI, first data of a GetFile                                       | 152 s                                                    | [TI]                     |
 | TI, NNSE retransmission of an un-ACKed frame                      | every 1.2 s, for up to 60 s (50 tries)                   | [TI]                     |
 
-Recommended: retransmit an un-ACKed NNSE frame after 1.25 s (the handheld's own interval), give up after
-5 tries; wait up to 10 s for a response (60 s during OS installation); treat `LIBUSB_ERROR_NO_DEVICE` as the
-end of the session. [inferred]
+Recommended, and what `nspire-link` does: TI's values. Wait 62 s for the reply to a file-service request,
+152 s for the first data of a GetFile and 62 s for each reply during OS installation. Resend an un-ACKed NNSE
+frame every 1.2 s, 50 times (60 s). TI's waits for other services and for classic NavNet ACKs were not read:
+`nspire-link` waits 10 s for other replies and 5 s for a classic ACK. Treat `LIBUSB_ERROR_NO_DEVICE` as the
+end of the session at once. A link that dies without leaving USB is then reported after up to 62 s + 60 s: the
+reply wait, then the resends of the session's disconnect (152 s + 60 s while a GetFile waits for its first
+data). [inferred]
 
 ### 2.8 Sleep, unplug, reconnect
 
@@ -726,7 +730,7 @@ CLOSED --open, config 1, reset--> HANDSHAKE
 HANDSHAKE --rx ADDR 00--> tx ADDR 80 (twice) ; --rx svc8 01--> ACK, tx 81 03 ; --rx TIME 00--> tx time --> UP
 UP --send--> tx frame(seq, opt 01) --> WAIT_ACK
 WAIT_ACK --rx svc|0x80 with our seq--> seq++ --> UP
-WAIT_ACK --1.25 s--> resend same seq with opt 09 (max 5) / give up --> CLOSED
+WAIT_ACK --1.2 s--> resend same seq with opt 09 (max 50 sends) / give up --> CLOSED
 any --rx frame with opt&1--> tx ACK; if seq already processed: drop; else dispatch by service
 any --rx ADDR 00 again--> calculator restarted the handshake: answer it, drop all NavNet sessions --> HANDSHAKE
 UP --rx ADDR 03--> tx ADDR 83, drop all NavNet sessions, forget the last seq --> UP [inferred]

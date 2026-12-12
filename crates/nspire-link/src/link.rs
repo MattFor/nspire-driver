@@ -1,8 +1,9 @@
 //! Link layer for both families (protocol.md §4-5): handshakes, reliability, and routing of NavNet packets.
 //!
 //! [`Link::send`] delivers one NavNet packet reliably: classic waits for the NavNet ACK or NACK (§4.4); NNSE
-//! waits for the NNSE ACK and retransmits every 1.25 s (§5.5). [`Link::recv`] returns the next packet from a
-//! given device service to a given client ID. While waiting for either, every frame that arrives is handled:
+//! waits for the NNSE ACK and retransmits every 1.2 s for up to 60 s, as TI does (§5.5). [`Link::recv`] returns
+//! the next packet from a given device service to a given client ID. While waiting for either, every frame that
+//! arrives is handled:
 //! NNSE frames are ACKed and de-duplicated, handshake requests answered at any time, classic packets ACKed (or
 //! NACKed when they address a host service), and packets for other clients or host services (the "martian"
 //! file-service notifications, LOGIN, disconnects) never reach a waiting request.
@@ -50,9 +51,9 @@ pub(crate) struct LinkConfig {
 	pub handshake_timeout: Duration,
 	/// Classic: wait for a NavNet ACK (the handheld answers within 1-2 ms).
 	pub ack_timeout: Duration,
-	/// NNSE: resend an unacknowledged frame after this long (the handheld's own interval is 1.23 s).
+	/// NNSE: resend an unacknowledged frame after this long (TI's interval; the handheld's own is 1.23 s).
 	pub retransmit_interval: Duration,
-	/// NNSE: sends of one frame before the link is declared broken.
+	/// NNSE: sends of one frame before the link is declared broken (TI: 50, so 60 s).
 	pub max_sends: u32,
 	/// One bulk OUT transfer.
 	pub write_timeout: Duration,
@@ -64,8 +65,8 @@ impl Default for LinkConfig {
 			time: TimeSource::System,
 			handshake_timeout: Duration::from_secs(10),
 			ack_timeout: Duration::from_secs(5),
-			retransmit_interval: Duration::from_millis(1250),
-			max_sends: 5,
+			retransmit_interval: Duration::from_millis(1200),
+			max_sends: 50,
 			write_timeout: Duration::from_secs(2),
 		}
 	}
