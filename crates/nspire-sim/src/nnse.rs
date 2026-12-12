@@ -79,8 +79,9 @@ impl Device {
 		}
 	}
 
-	fn addr_request(&mut self) {
-		let mut payload = vec![0x00, 0, 0, 0, 0x02, 0, 0, 0, 0, 0, 0];
+	/// ADDRESS request `op` (`00` address, `03` node reset) with this handheld's client ID.
+	fn addr_request(&mut self, op: u8) {
+		let mut payload = vec![op, 0, 0, 0, 0x02, 0, 0, 0, 0, 0, 0];
 		payload.extend_from_slice(self.profile.device_id.as_bytes());
 		payload.resize(1 + 63, 0);
 		payload.push(0x11);
@@ -92,9 +93,15 @@ impl Device {
 
 	/// Right after a reset: the ADDR request, repeated every ~15 s while unanswered (§2.7).
 	pub(crate) fn nnse_start(&mut self) {
-		self.addr_request();
+		self.addr_request(0x00);
 		let at = self.now + Duration::from_secs(15);
 		self.schedule(at, Timer::NnseAddrRepeat);
+	}
+
+	pub(crate) fn nnse_node_reset(&mut self) {
+		if self.nnse().is_some() {
+			self.addr_request(0x03);
+		}
 	}
 
 	pub(crate) fn nnse_addr_repeat(&mut self) {
@@ -237,6 +244,7 @@ impl Device {
 			self.nnse_ack(&f);
 		}
 		match f.service {
+			SVC_ADDRESS if f.payload == [0x83] => self.node_resets += 1,
 			SVC_TIME if f.payload.first() == Some(&0x80) && f.payload.len() >= 5 => {
 				let p = &f.payload;
 				if let Some(link) = self.nnse() {

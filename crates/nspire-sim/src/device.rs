@@ -189,6 +189,8 @@ pub(crate) struct Device {
 	/// When the last key arrived, and how many keys came sooner than [`KEY_GAP`] after the one before.
 	pub(crate) last_key: Option<Duration>,
 	pub(crate) key_bursts: u32,
+	/// `83` replies the host sent to our NNSE ADDRESS `03` (node reset) requests.
+	pub(crate) node_resets: u32,
 	pub(crate) dialog: Option<Dialog>,
 	/// The next dialog and whether its replacement frame (no dialog) has been shown.
 	pending_dialog: Option<Dialog>,
@@ -256,6 +258,7 @@ impl Device {
 			keys: Vec::new(),
 			last_key: None,
 			key_bursts: 0,
+			node_resets: 0,
 			dialog: None,
 			pending_dialog: None,
 			dialog_transition: false,
@@ -1017,6 +1020,17 @@ impl SimCalculator {
 	/// as such a burst restarted a real one, and was lost. A host that paces its keys keeps this at 0.
 	pub fn key_bursts(&self) -> u32 {
 		self.lock().key_bursts
+	}
+
+	/// CX II: send an NNSE ADDRESS request with opcode `03`, which asks the host to reset this node (TI's host
+	/// answers `83`, protocol.md §5.6). The real handheld was never seen to send it. No effect on classic framing.
+	pub fn request_node_reset(&self) {
+		self.lock().nnse_node_reset();
+	}
+
+	/// How many `83` replies to [`request_node_reset`](Self::request_node_reset) the host sent.
+	pub fn node_resets(&self) -> u32 {
+		self.lock().node_resets
 	}
 
 	/// The dialog open on the handheld now, if any. Transfer dialogs appear 180-260 ms after the final

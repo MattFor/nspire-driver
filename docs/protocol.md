@@ -676,6 +676,11 @@ Client ID (64 bytes after the `00` opcode) [HW]:
 | 38     | 25       | zeros                                                                                                     |
 | 63     | 1        | `11` (meaning unknown)                                                                                    |
 
+The handheld may also send ADDRESS `03` with its client ID, a request to reset its node; TI's host answers
+`83` [TI]. The real handheld was never seen to send it. On `03`, `nspire-link` answers `83` and abandons the
+request in flight. It drops undelivered NavNet packets and forgets the last frame number it accepted. The link
+stays up; an ADDR `00` that may follow runs the handshake again. [inferred]
+
 The time reply did not set the clock the handheld uses for file timestamps (§12.8). libnspire once also sent
 an `01` reply before the `80` (its comment calls it "address release"); that made the time request go missing
 or provoked another address request, and was removed (commit 7649e3c). [src: libnspire]
@@ -724,6 +729,7 @@ WAIT_ACK --rx svc|0x80 with our seq--> seq++ --> UP
 WAIT_ACK --1.25 s--> resend same seq with opt 09 (max 5) / give up --> CLOSED
 any --rx frame with opt&1--> tx ACK; if seq already processed: drop; else dispatch by service
 any --rx ADDR 00 again--> calculator restarted the handshake: answer it, drop all NavNet sessions --> HANDSHAKE
+UP --rx ADDR 03--> tx ADDR 83, drop all NavNet sessions, forget the last seq --> UP [inferred]
 any --LIBUSB_ERROR_NO_DEVICE--> CLOSED
 ```
 
@@ -921,6 +927,12 @@ reply message (only ACKs):
 |---|--------------------------------------------------------------------------------------------------|--------------------------------|
 | 1 | `01 00 00 80`                                                                                    | unknown; tilibs sends it first |
 | 2 | 26 bytes, zero except `[4] = 08`, `[5] = 02`, `[6] = ascii`, `[8] = scancode`, `[24] = modifier` | the key                        |
+
+Pace: TI's software waits 250 ms after each key, before it disconnects the session. [TI] Without that pause, 50
+keys sent in 0.55 s made a CX II-T CAS on OS 6.4 leave USB about 2 s later and restart; its documents stayed.
+[HW] `nspire-link` waits 250 ms after every key (`KEY_PAUSE`), also after a failed send, and holds the link
+meanwhile, so no two programs can interleave keys faster. The Wine bridge keeps the same pace for any program
+that holds its lease (wine-bridge.md §4.5).
 
 A key code is three bytes _ascii, scancode, modifier_. From tilibs `keysnsp.h` (≈200 entries): Esc
 `1B 96 00`, Home `00 FD 00`, Menu `00 36 00`, Enter `0D 10 00`, Tab `09 95 00`, Del (backspace) `08 15 00`, up `00 17 00`,

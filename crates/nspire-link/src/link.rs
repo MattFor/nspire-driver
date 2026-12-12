@@ -547,6 +547,17 @@ impl<T: Transport> Link<T> {
 			self.n_last_rx = Some(f.seq);
 		}
 		match (f.service, f.payload.first()) {
+			(svc::ADDRESS, Some(3)) => {
+				// A node reset (§5.6): TI answers 83. The handheld's NavNet sessions are taken as gone, so the request in
+				// flight is abandoned and frame numbers count afresh; the link stays up.
+				if self.up {
+					warn!("the calculator asked for a node reset");
+					self.restarted = true;
+					self.inbox.clear();
+				}
+				self.n_last_rx = None;
+				self.send_unacked(svc::ADDRESS, vec![0x83])?;
+			}
 			(svc::ADDRESS, Some(0)) => {
 				if self.up {
 					warn!("the calculator restarted the NNSE handshake");
@@ -739,14 +750,15 @@ mod tests {
 		assert!(hex(&[0; 100]).ends_with("(100 bytes)"));
 	}
 
-	/// Hands out queued transfers, accepts every write.
-	struct Feed(VecDeque<Vec<u8>>);
+	/// Hands out queued transfers, records every write.
+	struct Feed(VecDeque<Vec<u8>>, Vec<Vec<u8>>);
 
 	impl Transport for Feed {
 		fn family(&self) -> Family {
 			Family::CxII
 		}
-		fn write(&mut self, _: &[u8], _: Duration) -> std::result::Result<(), TransportError> {
+		fn write(&mut self, data: &[u8], _: Duration) -> std::result::Result<(), TransportError> {
+			self.1.push(data.to_vec());
 			Ok(())
 		}
 		fn read(&mut self, buf: &mut [u8], _: Duration) -> std::result::Result<usize, TransportError> {
@@ -782,7 +794,7 @@ mod tests {
 
 	/// Deliver `transfers`, then return the data parts that reached client 8000, in order.
 	fn delivered(transfers: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
-		let mut link = Link::new(Feed(transfers.into()), LinkConfig::default());
+		let mut link = Link::new(Feed(transfers.into(), Vec::new()), LinkConfig::default());
 		let far = Instant::now() + Duration::from_secs(60);
 		while link.pump(far).is_ok() {}
 		link.inbox.into_iter().map(|p| p.data).collect()
@@ -804,7 +816,10 @@ mod tests {
 			..ack
 		};
 		ack.seq = 0x60;
-		let mut link = Link::new(Feed(vec![first, ack.encode()].into()), LinkConfig::default());
+		let mut link = Link::new(
+			Feed(vec![first, ack.encode()].into(), Vec::new()),
+			LinkConfig::default(),
+		);
 		let far = Instant::now() + Duration::from_secs(60);
 		assert_eq!(link.pump(far).unwrap(), Event::Other);
 		assert_eq!(
@@ -815,6 +830,47 @@ mod tests {
 			}
 		);
 		assert_eq!(link.inbox.len(), 1);
+	}
+
+	/// ADDRESS `03` from the handheld: answered with `83`, the request in flight is abandoned, its packets are
+	/// dropped, and a frame number seen before the reset counts as new.
+	#[test]
+	fn node_reset_is_answered_and_abandons_the_request() {
+		let mut payload = vec![0x03];
+		payload.resize(65, 0);
+		let reset = Frame {
+			misc: 0,
+			service: svc::ADDRESS,
+			src: nnse::addr::BROADCAST,
+			dst: nnse::addr::BROADCAST,
+			unknown: 0,
+			opt: 0,
+			seq: 9,
+			payload,
+		};
+		let transfers = vec![frame(5, OPT_ACK, b"a"), reset.encode(), frame(5, OPT_ACK, b"b")];
+		let mut link = Link::new(Feed(transfers.into(), Vec::new()), LinkConfig::default());
+		link.up = true;
+		let far = Duration::from_secs(60);
+		assert!(matches!(
+			link.recv(sid::ECHO, 0x8000, far),
+			Err(Error::Protocol(m)) if m.contains("abandoned")
+		));
+		assert!(link.inbox.is_empty() && link.up);
+		let replies: Vec<Frame> = link
+			.t
+			.1
+			.iter()
+			.filter_map(|w| Frame::decode(w).ok())
+			.map(|f| f.0)
+			.collect();
+		assert!(
+			replies
+				.iter()
+				.any(|f| f.service == svc::ADDRESS && f.payload == [0x83] && f.opt == 0),
+			"{replies:?}"
+		);
+		assert_eq!(link.recv(sid::FILE, 0x8000, far).unwrap().data, b"b");
 	}
 
 	#[test]

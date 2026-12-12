@@ -50,8 +50,10 @@ pub trait Transport: Send {
 	/// Returns [`TransportError::Timeout`] if nothing arrived in time; no data may be lost by a timeout.
 	fn read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, TransportError>;
 
-	/// Wait for `d` (the library pauses only between screenshots while it looks for a transfer dialog). A
-	/// simulator implements it in simulated time; the default sleeps the thread.
+	/// Wait for `d`. The library pauses between screenshots while it looks for a transfer dialog, and for
+	/// [`crate::KEY_PAUSE`] (250 ms) after every key, as TI's software does: a burst of keys restarted a CX II-T.
+	/// A simulator implements it in simulated time; the default sleeps the thread. An implementation that returns
+	/// at once turns the key pace off on real hardware: only a simulator may.
 	fn sleep(&mut self, d: Duration) {
 		std::thread::sleep(d);
 	}

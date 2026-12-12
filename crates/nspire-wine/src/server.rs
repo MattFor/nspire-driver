@@ -8,7 +8,8 @@
 //! limits (how many connections may be in the handshake at once, backoff after accept errors) stay with the
 //! caller.
 //!
-//! The bridge passes bytes through unchanged in both directions: TI's connector speaks NNSE itself, including
+//! The bridge passes bytes through unchanged in both directions, only spacing key presses 250 ms apart
+//! ([`nspire_link::KEY_PAUSE`]) as TI's software does itself: TI's connector speaks NNSE itself, including
 //! the calculator's padding byte after IN frames that are a multiple of 64 bytes (protocol.md §2.6). The one
 //! USB-level behaviour WinUSB adds, `SHORT_PACKET_TERMINATE`, comes from the transport: [`nspire_link::Transport`]
 //! always terminates an OUT transfer that is a multiple of the packet size with a zero-length packet.
@@ -461,6 +462,8 @@ fn serve<T: Transport + ?Sized>(
 	let mut reads: VecDeque<PendingRead> = VecDeque::new();
 	let mut timeouts: HashMap<u8, Duration> = HashMap::new();
 	let mut buf = Vec::new();
+	// TI's software waits KEY_PAUSE after each key itself; this holds any other token holder to the same pace.
+	let mut last_key: Option<Instant> = None;
 	loop {
 		// Requests first; poll the device only while a READ waits.
 		let next = if reads.is_empty() {
@@ -478,6 +481,22 @@ fn serve<T: Transport + ?Sized>(
 					wine_transfer_trace!(started, "OUT rejected", ep, tag, data.len(), "wrong endpoint", &data);
 					status::INVALID_PARAMETER
 				} else {
+					let key = nspire_link::is_key_transfer(transport.family(), &data);
+					if let Some(at) = last_key.filter(|_| key) {
+						let wait = nspire_link::KEY_PAUSE.saturating_sub(at.elapsed());
+						if !wait.is_zero() {
+							wine_transfer_trace!(
+								started,
+								"OUT key paced",
+								ep,
+								tag,
+								data.len(),
+								format!("{wait:?}"),
+								&[]
+							);
+							transport.sleep(wait);
+						}
+					}
 					let timeout = timeouts.get(&ep).copied().unwrap_or(DEFAULT_WRITE_TIMEOUT);
 					wine_transfer_trace!(
 						started,
@@ -488,7 +507,12 @@ fn serve<T: Transport + ?Sized>(
 						format!("timeout={timeout:?}"),
 						&data
 					);
-					match transport.write(&data, timeout) {
+					let written = transport.write(&data, timeout);
+					if key {
+						// Also after a failed write: the key may have reached the handheld.
+						last_key = Some(Instant::now());
+					}
+					match written {
 						Ok(()) => {
 							wine_transfer_trace!(started, "OUT completed", ep, tag, data.len(), "ok", &data);
 							data.len() as i32
@@ -678,6 +702,8 @@ mod tests {
 	struct Bridged {
 		lease: Lease,
 		read: Option<Receiver<Done>>,
+		/// `sleep` returns at once: a client that does not wait between keys.
+		unpaced: bool,
 	}
 
 	fn transport_err(code: i32) -> TransportError {
@@ -724,6 +750,40 @@ mod tests {
 				Err(RecvTimeoutError::Disconnected) => Err(TransportError::Disconnected),
 			}
 		}
+
+		fn sleep(&mut self, d: Duration) {
+			if !self.unpaced {
+				thread::sleep(d);
+			}
+		}
+	}
+
+	fn bridged(lease: Lease) -> Bridged {
+		Bridged {
+			lease,
+			read: None,
+			unpaced: false,
+		}
+	}
+
+	/// A client that sends keys back to back still reaches the handheld 250 ms apart: no burst restarts it.
+	#[test]
+	fn the_lease_paces_key_presses() {
+		let sim = sim();
+		let (addr, end) = daemon(sim.clone());
+		let lease = Lease::open(addr, TOKEN, soon(), Box::new(|| {})).unwrap();
+		let mut calc = Device::connect(Bridged {
+			unpaced: true,
+			..bridged(lease)
+		})
+		.unwrap();
+		let zero = nspire_link::keys::by_name("ZERO").unwrap();
+		let t0 = Instant::now();
+		calc.send_keys(&[zero; 4]).unwrap();
+		assert!(t0.elapsed() >= nspire_link::KEY_PAUSE * 3, "{:?}", t0.elapsed());
+		assert_eq!((sim.keys().len(), sim.key_bursts()), (4, 0));
+		drop(calc);
+		assert_eq!(end.recv_timeout(T).unwrap(), LeaseEnd::ClientGone);
 	}
 
 	fn sim() -> SimCalculator {
@@ -741,7 +801,7 @@ mod tests {
 		let (addr, end) = daemon(sim.clone());
 		let lease = Lease::open(addr, TOKEN, soon(), Box::new(|| {})).unwrap();
 		assert_eq!(lease.iface, cx2());
-		let mut calc = Device::connect(Bridged { lease, read: None }).unwrap();
+		let mut calc = Device::connect(bridged(lease)).unwrap();
 		assert_eq!(calc.info().unwrap().name, sim.profile().name);
 		let names: Vec<String> = calc.list_dir("/bridge").unwrap().into_iter().map(|e| e.name).collect();
 		assert_eq!(names, ["a.tns"]);
@@ -781,7 +841,7 @@ mod tests {
 			run_lease(s, &mut Capture::new(&mut sim, w), &cx2())
 		});
 		let lease = Lease::open(addr, TOKEN, soon(), Box::new(|| {})).unwrap();
-		let mut calc = Device::connect(Bridged { lease, read: None }).unwrap();
+		let mut calc = Device::connect(bridged(lease)).unwrap();
 		assert_eq!(calc.read_file("/c/a.tns", &mut |_| {}).unwrap(), vec![7u8; 3000]);
 		drop(calc);
 		assert_eq!(served.join().unwrap(), LeaseEnd::ClientGone);

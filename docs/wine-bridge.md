@@ -277,6 +277,10 @@ keeps device ownership:
   In practice TI never needs it: its connector itself pads OUT frames of 512 and 1024 bytes to 513 and 1025.
   `PIPE_TRANSFER_TIMEOUT` is applied per request. An unset or zero timeout leaves reads unbounded and gives
   writes the daemon's 5 s default.
+- **Key pace.** An OUT transfer that carries a key press (service 0x4042, `nspire_link::is_key_transfer`) goes
+  out at least 250 ms (`KEY_PAUSE`) after the previous one, through `Transport::sleep`; the bytes stay
+  unchanged. TI's software waits 250 ms after each key itself, so its keys are never delayed. Any other
+  holder of the token file cannot burst keys, which restarted a CX II-T (protocol.md §11).
 - **Read scheduling.** `run_lease` calls `Transport::read` only while TI has a `ReadPipe` queued, polling it
   every 5 ms so other requests can be handled. Without a TI read, the two USB IN transfers queued at open can
   complete but are not reaped or replenished by the bridge until a later read.

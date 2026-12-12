@@ -261,6 +261,27 @@ fn keys_are_paced_like_ti_on_every_profile() {
 	}
 }
 
+/// What the Wine bridge paces: exactly the OUT transfers that carry a key, in both framings.
+#[test]
+fn key_transfers_are_recognised_in_both_framings() {
+	for p in profiles() {
+		let label = format!("{:?} config {}", p.model, p.usb_config);
+		let (sim, mut dev) = connect(p);
+		dev.echo(&[0x08; 26]).unwrap();
+		dev.list_dir("/").unwrap();
+		sim.clear_frames();
+		dev.send_keys(&[keys::ONE, keys::TWO]).unwrap();
+		dev.echo(&[0x08; 26]).unwrap();
+		let keys: usize = sim
+			.frames()
+			.iter()
+			.filter(|f| f.direction == Direction::Out && nspire_link::is_key_transfer(dev.family(), &f.data))
+			.count();
+		assert_eq!(keys, 2, "{label}");
+	}
+	assert!(!nspire_link::is_key_transfer(Family::CxII, &[]));
+}
+
 #[test]
 fn screenshot_keys_echo_every_profile() {
 	for p in profiles() {
@@ -361,6 +382,17 @@ fn names_are_checked_before_sending() {
 		assert!(matches!(dev.delete_dir("/"), Err(Error::InvalidPath(_))));
 		assert!(matches!(dev.delete_file("/"), Err(Error::IsDirectory(_))));
 	}
+}
+
+#[test]
+fn node_reset_is_answered_with_83() {
+	let (sim, mut dev) = connect(Model::NspireCx2.profile());
+	sim.request_node_reset();
+	// The request that meets the reset is abandoned; the link stays up for the next one.
+	assert!(matches!(dev.info(), Err(Error::Protocol(m)) if m.contains("abandoned")));
+	assert_eq!(sim.node_resets(), 1);
+	dev.info().expect("info after the node reset");
+	assert_eq!(sim.reboot_count(), 0);
 }
 
 #[test]

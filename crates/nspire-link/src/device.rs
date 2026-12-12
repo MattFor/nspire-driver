@@ -42,6 +42,19 @@ impl Default for Options {
 /// 50 keys in 0.55 s made a CX II-T on OS 6.4 leave USB and restart. [`Device`] holds the link while it waits, so
 /// no caller, and no second client of the daemon, can press keys faster than this.
 pub const KEY_PAUSE: Duration = Duration::from_millis(250);
+
+/// Whether one bulk OUT transfer in `family`'s framing carries a key press: the key message of protocol.md §11
+/// to service 0x4042. Lets a relay of raw transfers (the Wine bridge) keep [`KEY_PAUSE`] between keys.
+pub fn is_key_transfer(family: Family, data: &[u8]) -> bool {
+	let packet = match family {
+		Family::CxII => crate::nnse::Frame::decode(data)
+			.ok()
+			.filter(|(f, _)| f.service == crate::nnse::svc::NAVNET)
+			.and_then(|(f, _)| Packet::decode(&f.payload).ok()),
+		Family::Classic => Packet::decode(data).ok(),
+	};
+	packet.is_some_and(|(p, _)| p.dst_sid == sid::KEYS && p.data.len() == 26 && p.data[4..6] == [0x08, 0x02])
+}
 /// After the last chunk of a PutFile the handheld writes to flash before it answers.
 const PUT_FINAL_TIMEOUT: Duration = Duration::from_secs(30);
 /// OS installation (§2.7).
