@@ -100,10 +100,14 @@ pub struct Config {
 	/// How long an IPC connection may sit idle between requests before the daemon closes it (`watch` connections
 	/// are exempt; [`crate::Client`] reconnects by itself).
 	pub ipc_idle_timeout: Duration,
+	/// How long a request to a calculator waits for the request running on it (another client's, the mount's)
+	/// before it is answered [`nspire_link::Error::Busy`].
+	pub queue_wait: Duration,
 }
 
 impl Config {
-	/// Defaults: no automount, no Wine bridge, default link options, a 2-second poll, a 60-second IPC idle timeout.
+	/// Defaults: no automount, no Wine bridge, default link options, a 2-second poll, a 60-second IPC idle timeout,
+	/// a 3-second queue wait.
 	pub fn new(runtime_dir: PathBuf) -> Config {
 		Config {
 			runtime_dir,
@@ -113,6 +117,7 @@ impl Config {
 			options: Options::default(),
 			poll_interval: Duration::from_secs(2),
 			ipc_idle_timeout: Duration::from_secs(60),
+			queue_wait: Duration::from_secs(3),
 		}
 	}
 
@@ -232,6 +237,7 @@ impl Daemon {
 			automount,
 			notifier,
 			config.options.clone(),
+			config.queue_wait,
 		));
 		let server = server::Server::start(&socket, Arc::clone(&shared), config.ipc_idle_timeout)?;
 		let bridge = if config.wine_bridge {

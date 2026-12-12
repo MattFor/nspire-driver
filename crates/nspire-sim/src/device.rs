@@ -2,7 +2,7 @@
 //! `classic.rs` and `nnse.rs`, services in `services.rs`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use nspire_link::{Family, Key, Transport, TransportError, Version};
@@ -211,6 +211,8 @@ pub(crate) struct Device {
 	auto_zlp: bool,
 	open_refusal: Option<OpenRefusal>,
 	busy_opens: u32,
+	/// [`SimCalculator::hold`]: host reads wait in real time.
+	held: bool,
 }
 
 /// Device latencies (§2.7): ACK, typical response, delete/rmdir.
@@ -278,6 +280,7 @@ impl Device {
 			auto_zlp: true,
 			open_refusal: None,
 			busy_opens: 0,
+			held: false,
 		}
 	}
 
@@ -728,6 +731,8 @@ impl Device {
 #[derive(Clone)]
 pub struct SimCalculator {
 	shared: Arc<Mutex<Device>>,
+	/// Wakes reads parked by [`SimCalculator::hold`].
+	released: Arc<Condvar>,
 	enumeration: u64,
 }
 
@@ -750,6 +755,7 @@ impl SimCalculator {
 		dev.reset_link();
 		SimCalculator {
 			shared: Arc::new(Mutex::new(dev)),
+			released: Arc::new(Condvar::new()),
 			enumeration: 1,
 		}
 	}
@@ -830,6 +836,7 @@ impl SimCalculator {
 		}
 		Ok(SimCalculator {
 			shared: Arc::clone(&self.shared),
+			released: Arc::clone(&self.released),
 			enumeration: d.enumeration,
 		})
 	}
@@ -913,6 +920,19 @@ impl SimCalculator {
 		let mut d = self.lock();
 		d.catch_up();
 		d.now
+	}
+
+	/// Park the host's reads, as a handheld that is slow to answer: a read waits in real time, up to its timeout,
+	/// and no simulated time passes, until [`release`](Self::release). The device still takes host transfers.
+	/// Lets a test act while another thread is inside a request.
+	pub fn hold(&self) {
+		self.lock().held = true;
+	}
+
+	/// End [`hold`](Self::hold): parked reads go on at once.
+	pub fn release(&self) {
+		self.lock().held = false;
+		self.released.notify_all();
 	}
 
 	/// Let simulated time pass (timers fire: retransmissions, address requests, return after a reboot).
@@ -1160,10 +1180,21 @@ impl Transport for SimCalculator {
 			d.now
 		};
 		let deadline = start + timeout;
+		let real_deadline = Instant::now().checked_add(timeout);
 		loop {
 			let mut d = self.lock();
 			d.catch_up();
 			self.alive(&d)?;
+			if d.held {
+				let left = real_deadline.map_or(Duration::from_secs(86_400), |t| {
+					t.saturating_duration_since(Instant::now())
+				});
+				if left.is_zero() {
+					return Err(TransportError::Timeout);
+				}
+				drop(self.released.wait_timeout(d, left));
+				continue;
+			}
 			let stalled = d.faults.has(|f| *f == Fault::Stall);
 			if !stalled {
 				if d.faults.take(|f| matches!(f, Fault::Garbage { .. })) {

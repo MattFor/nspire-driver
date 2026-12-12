@@ -1,10 +1,11 @@
 //! One owner per calculator: [`DeviceHandle`] holds the open link, serialises every request (FUSE, IPC clients)
 //! and lends the raw pipe to the Wine bridge as an exclusive [`Lease`], during which everyone else gets
-//! [`Error::Busy`].
+//! [`Error::Busy`]. A request waits for the one running at most a few seconds (`queue_wait`), then gets
+//! [`Error::Busy`]: a slow or hung handheld never holds up a second client for minutes.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use log::{debug, info, warn};
 use nspire_link::{
@@ -140,7 +141,14 @@ enum Slot {
 
 /// Shared ownership of one opened calculator.
 pub struct DeviceHandle {
+	/// Taken before `slot` by every request, the lease and its end: the running request and its start.
+	turn: Mutex<Option<(&'static str, Instant)>>,
+	turn_free: Condvar,
+	/// How long a request waits for the turn before it gets `Busy`.
+	queue_wait: Duration,
 	slot: Mutex<Slot>,
+	/// The Wine bridge holds the calculator; readable while a request holds `slot`.
+	leased: AtomicBool,
 	watch: Arc<LinkWatch>,
 	closed: AtomicBool,
 	/// A request is running (to tell an unplug during a transfer from one at rest).
@@ -167,13 +175,33 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 	m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The right to use the link, held for one request; frees it on drop.
+struct Turn<'a>(&'a DeviceHandle);
+
+impl Drop for Turn<'_> {
+	fn drop(&mut self) {
+		*lock(&self.0.turn) = None;
+		self.0.turn_free.notify_all();
+	}
+}
+
 impl DeviceHandle {
-	/// Own `device`; `label` names it in log lines and errors; `options` are used to reconnect after a lease.
-	pub fn new(device: Device<WatchedTransport>, options: Options, label: String) -> Arc<DeviceHandle> {
+	/// Own `device`; `label` names it in log lines and errors; `options` are used to reconnect after a lease; a
+	/// request waits at most `queue_wait` for the one running before it gets [`Error::Busy`].
+	pub fn new(
+		device: Device<WatchedTransport>,
+		options: Options,
+		label: String,
+		queue_wait: Duration,
+	) -> Arc<DeviceHandle> {
 		Arc::new(DeviceHandle {
+			turn: Mutex::new(None),
+			turn_free: Condvar::new(),
+			queue_wait,
 			watch: device.transport().watch(),
 			on_lost: Arc::clone(&device.transport().on_lost),
 			slot: Mutex::new(Slot::Ready(Box::new(device))),
+			leased: AtomicBool::new(false),
 			closed: AtomicBool::new(false),
 			active: AtomicBool::new(false),
 			last_op: Mutex::new(""),
@@ -205,9 +233,32 @@ impl DeviceHandle {
 		self.expect_reboot.load(Ordering::SeqCst)
 	}
 
-	/// Whether the Wine bridge holds the calculator.
+	/// Whether the Wine bridge holds the calculator. Answers at once, also while a request runs.
 	pub fn is_leased(&self) -> bool {
-		matches!(*lock(&self.slot), Slot::Leased { .. })
+		self.leased.load(Ordering::SeqCst)
+	}
+
+	/// Wait for the running request to end: at most `wait`, then [`Error::Busy`] naming it; `None` waits as long
+	/// as it takes (only for the end of a lease, which must not fail).
+	fn turn(&self, op: &'static str, wait: Option<Duration>) -> Result<Turn<'_>> {
+		let deadline = wait.map(|w| Instant::now() + w);
+		let mut t = lock(&self.turn);
+		while let Some((running, since)) = *t {
+			let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+			t = match left {
+				Some(l) if l.is_zero() => {
+					return Err(Error::Busy(format!(
+						"{} is handling another request ({running}, {} s so far); try again when it ends",
+						self.label,
+						since.elapsed().as_secs()
+					)));
+				}
+				Some(l) => self.turn_free.wait_timeout(t, l).unwrap_or_else(|e| e.into_inner()).0,
+				None => self.turn_free.wait(t).unwrap_or_else(|e| e.into_inner()),
+			};
+		}
+		*t = Some((op, Instant::now()));
+		Ok(Turn(self))
 	}
 
 	/// Close for good: later requests fail with `Disconnected`, a lease is cut, and the USB handle is released as
@@ -218,6 +269,7 @@ impl DeviceHandle {
 		}
 		let release = |slot: &mut Slot| {
 			if let Slot::Leased { cancel } = std::mem::replace(slot, Slot::Closed) {
+				self.leased.store(false, Ordering::SeqCst);
 				cancel();
 			}
 		};
@@ -226,9 +278,12 @@ impl DeviceHandle {
 			Err(std::sync::TryLockError::Poisoned(p)) => release(&mut p.into_inner()),
 			Err(std::sync::TryLockError::WouldBlock) => {
 				let me = Arc::clone(self);
-				let spawned = std::thread::Builder::new()
-					.name("close-device".into())
-					.spawn(move || release(&mut lock(&me.slot)));
+				let spawned = std::thread::Builder::new().name("close-device".into()).spawn(move || {
+					if let Slot::Leased { cancel } = std::mem::replace(&mut *lock(&me.slot), Slot::Closed) {
+						me.leased.store(false, Ordering::SeqCst);
+						cancel();
+					}
+				});
 				if let Err(e) = spawned {
 					warn!("{}: cannot release the device in the background: {e}", self.label);
 				}
@@ -236,11 +291,13 @@ impl DeviceHandle {
 		}
 	}
 
-	/// Run one request with exclusive use of the link.
+	/// Run one request with exclusive use of the link, after the running one: [`Error::Busy`] when that does not
+	/// end within the queue wait.
 	pub fn with<R>(&self, op: &'static str, f: impl FnOnce(&mut Device<WatchedTransport>) -> Result<R>) -> Result<R> {
 		if self.closed.load(Ordering::SeqCst) {
 			return Err(Error::Transport(TransportError::Disconnected));
 		}
+		let _turn = self.turn(op, Some(self.queue_wait))?;
 		let mut g = lock(&self.slot);
 		match &mut *g {
 			_ if self.closed.load(Ordering::SeqCst) => Err(Error::Transport(TransportError::Disconnected)),
@@ -262,20 +319,24 @@ impl DeviceHandle {
 		}
 	}
 
-	/// Take the raw pipe for the Wine bridge: waits for a running request, ends our session (USB reset, so the
-	/// handheld starts a fresh handshake with TI's stack) and hands the transport over. `cancel` must make the
-	/// bridge give it back (it is called when the device is closed). A second lease fails with `Busy`.
+	/// Take the raw pipe for the Wine bridge: waits for a running request (as long as [`DeviceHandle::with`]
+	/// does), ends our session (USB reset, so the handheld starts a fresh handshake with TI's stack) and hands the
+	/// transport over. `cancel` must make the bridge give it back (it is called when the device is closed). A
+	/// second lease fails with `Busy`.
 	pub fn lease(self: &Arc<Self>, cancel: Box<dyn Fn() + Send>) -> Result<Lease> {
+		let _turn = self.turn("lease", Some(self.queue_wait))?;
 		let mut g = lock(&self.slot);
 		if self.closed.load(Ordering::SeqCst) {
 			return Err(Error::Transport(TransportError::Disconnected));
 		}
 		match std::mem::replace(&mut *g, Slot::Leased { cancel }) {
 			Slot::Ready(dev) => {
+				self.leased.store(true, Ordering::SeqCst);
 				let mut t = dev.into_transport();
 				if let Err(e) = reset_own(&mut t, &self.label) {
 					warn!("{}: could not hand the calculator to the Wine bridge: {e}", self.label);
 					*g = Slot::Closed;
+					self.leased.store(false, Ordering::SeqCst);
 					self.lost();
 					return Err(e.into());
 				}
@@ -300,7 +361,10 @@ impl DeviceHandle {
 	}
 
 	fn end_lease(&self, mut t: WatchedTransport) {
+		// Requests meanwhile get `Busy` at once from the leased slot, so this wait is short.
+		let _turn = self.turn("end_lease", None);
 		let mut g = lock(&self.slot);
+		self.leased.store(false, Ordering::SeqCst);
 		if self.closed.load(Ordering::SeqCst) || t.watch.lost() {
 			*g = Slot::Closed;
 			return;

@@ -141,6 +141,7 @@ pub(crate) struct Shared {
 	dirs: Mutex<Option<MountDirs>>,
 	notifier: Arc<dyn Notifier>,
 	options: Options,
+	queue_wait: Duration,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -170,6 +171,7 @@ impl Shared {
 		mounter: Option<(MountDirs, Arc<dyn Mounter>)>,
 		notifier: Arc<dyn Notifier>,
 		options: Options,
+		queue_wait: Duration,
 	) -> Shared {
 		let (dirs, mounter) = match mounter {
 			Some((dirs, m)) => (Some(dirs), Some(m)),
@@ -184,6 +186,7 @@ impl Shared {
 			dirs: Mutex::new(dirs),
 			notifier,
 			options,
+			queue_wait,
 		}
 	}
 
@@ -611,7 +614,7 @@ fn opened(shared: &Arc<Shared>, port: &str, attempt: u64, result: Result<(Device
 		.position(|r| r.id == info.id)
 		.map(|i| t.recent.remove(i));
 	let label = info.name.clone();
-	let handle = DeviceHandle::new(device, shared.options.clone(), label);
+	let handle = DeviceHandle::new(device, shared.options.clone(), label, shared.queue_wait);
 	let Some(e) = t.entries.get_mut(port) else { return };
 	info!(
 		"{} connected: {} OS {} ({} free) at {}",

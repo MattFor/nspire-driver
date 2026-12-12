@@ -15,8 +15,8 @@ use crate::proto::{self, DeviceEvent, DeviceState, DeviceSummary, Frame, Op, Wir
 use crate::select::{ConnectError, Selector, select, state_error};
 use crate::{permission_fix, port_name, socket_path};
 
-/// How long the client waits for the next frame of a reply. Requests queue behind other clients' transfers
-/// (an OS installation takes minutes), and the daemon bounds every device operation itself.
+/// How long the client waits for the next frame of a reply. The daemon answers a request it cannot start within
+/// its queue wait with `Busy` and bounds every device operation itself; an OS installation sends progress.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(600);
 /// How long connecting and the first exchange may take before the daemon counts as not answering.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);

@@ -169,6 +169,59 @@ fn concurrent_clients_are_serialised() {
 	assert_eq!(sim.with_fs(|f| f.walk().len()), 30);
 }
 
+/// Wait until `sim` has taken a host transfer since its frames were cleared.
+fn wait_for_request(sim: &nspire_sim::SimCalculator) {
+	let deadline = Instant::now() + Duration::from_secs(5);
+	while sim.frames().is_empty() {
+		assert!(Instant::now() < deadline, "the request never reached the calculator");
+		thread::sleep(Duration::from_millis(5));
+	}
+}
+
+/// A handheld slow to answer holds up nobody: `devices` answers at once, a second client of the same calculator
+/// gets Busy within the queue wait, and another calculator is served meanwhile.
+#[test]
+fn a_slow_calculator_holds_up_nobody() {
+	let h = Harness::start_with(|c| c.queue_wait = Duration::from_millis(300));
+	let (slow, ia) = h.attach(Model::NspireCx2TCas);
+	let other = nspire_sim::SimCalculator::new(Model::NspireCx.profile());
+	let ib = h.attach_sim(&other);
+	h.ready(ia);
+	h.ready(ib);
+	let socket = h.socket();
+	let port = SimUsb::port(ia);
+	let mut first = Client::open(&socket, &Selector::from(port.as_str())).unwrap();
+	slow.clear_frames();
+	slow.hold();
+	let waiting = thread::spawn(move || first.list_dir("/").map(|l| l.len()));
+	wait_for_request(&slow);
+
+	let t = Instant::now();
+	assert_eq!(nspired::list_devices_via(Some(&socket)).unwrap().len(), 2);
+	assert!(t.elapsed() < Duration::from_secs(1), "devices took {:?}", t.elapsed());
+
+	let t = Instant::now();
+	let mut second = Client::open(&socket, &Selector::from(port.as_str())).unwrap();
+	match second.info() {
+		Err(Error::Busy(m)) => assert!(m.contains("list_dir"), "{m}"),
+		other => panic!("{other:?}"),
+	}
+	assert!(t.elapsed() < Duration::from_secs(2), "busy after {:?}", t.elapsed());
+
+	let t = Instant::now();
+	let mut third = Client::open(&socket, &Selector::from(SimUsb::port(ib).as_str())).unwrap();
+	third.list_dir("/").unwrap();
+	assert!(
+		t.elapsed() < Duration::from_secs(2),
+		"the other calculator took {:?}",
+		t.elapsed()
+	);
+
+	slow.release();
+	waiting.join().unwrap().unwrap();
+	second.info().unwrap();
+}
+
 #[test]
 fn keys_from_two_clients_are_paced_together() {
 	let h = Harness::start();
