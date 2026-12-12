@@ -161,8 +161,8 @@ impl From<LinkError> for CliError {
 			LinkError::NotAllowed(_) => CliError::new(FAILURE, "not_allowed", message),
 			LinkError::Unsupported(_) => CliError::new(FAILURE, "unsupported", message),
 			LinkError::Busy(_) => CliError::new(BUSY, "busy", message).hint(
-				"another program (such as TI's software through the Wine bridge) is using the calculator; close it \
-				 and retry",
+				"another program is using the calculator (another nspire command, the file manager, or TI's software \
+				 through the Wine bridge); retry when it is done, or close it",
 			),
 			LinkError::Protocol(_) => CliError::new(FAILURE, "protocol", message)
 				.hint("unplug and replug the calculator, then retry; -vvv logs the exchange"),

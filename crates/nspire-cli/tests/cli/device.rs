@@ -45,6 +45,8 @@ fn keys() {
 		let a = s.run(&["key", "esc", "hom"]).code(2);
 		assert!(stderr(&a).contains("unknown key \"hom\""));
 		assert!(stderr(&a).contains("did you mean") && stderr(&a).contains("home"));
+		let a = s.run(&["key", "homee"]).code(2);
+		assert!(stderr(&a).contains("did you mean home?"), "{}", stderr(&a));
 		s.run(&["key", "zzzz"]).code(2).stderr(contains("nspire key --list"));
 		assert_eq!(s.keys().len(), 3, "nothing pressed after a bad name");
 		let v = s.json(&["key", "tab"]);

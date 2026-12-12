@@ -240,7 +240,8 @@ fn key_by_name(name: &str) -> Result<Key> {
 		let close: Vec<String> = keys::ALL
 			.iter()
 			.map(|(n, _)| n.to_ascii_lowercase())
-			.filter(|n| !lower.is_empty() && (n.contains(&lower) || lower.contains(n.as_str())))
+			// One-letter names are in every typo: only longer ones count when the input holds them.
+			.filter(|n| !lower.is_empty() && (n.contains(&lower) || (n.len() > 1 && lower.contains(n.as_str()))))
 			.take(8)
 			.collect();
 		let e = CliError::usage(format!("unknown key {name:?}"));

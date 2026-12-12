@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use fuser::{
 	Errno, FileHandle, Filesystem, FopenFlags, Generation, INodeNo, LockOwner, OpenAccMode, OpenFlags, Owner,
 	RenameFlags, ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs,
-	ReplyWrite, ReplyXattr, Request, TimeOrNow, WriteFlags,
+	ReplyStatx, ReplyWrite, ReplyXattr, Request, StatxMask, TimeOrNow, WriteFlags,
 };
 
 use crate::caller;
@@ -67,6 +67,19 @@ impl Filesystem for NspireFs {
 			Ok(attr) => reply.attr(&self.core.ttl, &attr),
 			Err(e) => reply.error(e),
 		}
+	}
+
+	/// fuser's default logs a warning for each mount; the kernel then uses `getattr` for good.
+	fn statx(
+		&self,
+		_req: &Request,
+		_ino: INodeNo,
+		_fh: Option<FileHandle>,
+		_flags: u32,
+		_mask: StatxMask,
+		reply: ReplyStatx,
+	) {
+		reply.error(Errno::ENOSYS);
 	}
 
 	fn setattr(
