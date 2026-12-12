@@ -16,6 +16,18 @@
   that ends in a dialog takes 250 ms longer, because the key that closes the dialog is paced too.
 - `nspired` listens on `$XDG_RUNTIME_DIR/nspired/nspired.sock`, in a folder of its own that a Flatpak app can be
   given access to.
+- A slow calculator gets as long as TI's software gives it: 62 s for a file reply, 152 s for the first data of a
+  download and 60 s of resends. A calculator that stops answering is waited for once, not twice.
+- A program that asks for a calculator busy with another request gets a clear answer within 3 s. `nspire devices`
+  and device lists answer at once while a transfer runs.
+- Closing a program (Ctrl+C, a closed window, a cancelled call) ends its request in `nspired` at once, and the
+  calculator is ready for the next one.
+- `nspire` says `still waiting for the calculator (Ctrl+C stops)` when a command waits more than 5 s.
+- Writing a document named `Exit Test Mode.tns` fails as not allowed (CLI kind `not_allowed`), not as refused by
+  the calculator.
+- `nspire key` suggests only close key names for a typo, and the busy message names every program that can hold
+  the calculator.
+- Programs that use TI's software's bridge under Wine can no longer send keys faster than 250 ms apart.
 
 ### Fixed
 
@@ -30,3 +42,16 @@
 - A CM, CX II or CX II-T whose product ID is unknown is identified by its device type, as TI's software does.
 - A screenshot of a mostly white screen no longer loses a frame after a stray padding byte on the link.
 - A quick burst of keys no longer makes a CX II-T leave USB and restart.
+- The mounted calculator no longer freezes the file manager. While the calculator is busy or silent, folders and
+  free space come from the last listing, and slow reads or saves never hold up a folder listing.
+- Ctrl+C or kill ends a program that waits on the mount, so the calculator is free for the next program.
+- Changes that could not be saved to the calculator (busy for 10 minutes, unplugged, or `nspired` stopped first)
+  are kept in `~/.cache/nspire/unsaved/` instead of being lost.
+- Many programs that read from the mount at once are served in the order they asked, and none fails because the
+  others took long.
+- Copying a file out of the mount right after another program changed it no longer gives a short copy.
+- The transfer dialog on the handheld is closed even when the transfer's program stops right after it.
+- TI's software under Wine: the bridge never signals an event the program already closed and never passes a stale
+  pointer, and it refuses a request when all its tags are in use.
+- `nspired` logs its stop once, and no `statx` warning for each mounted calculator.
+- serde_json 1.0.157, for RUSTSEC-2026-0649 and two more advisories.

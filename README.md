@@ -20,7 +20,8 @@ TI-Nspire is a trademark of Texas Instruments. This project is not affiliated wi
 
 ### What does not work yet
 
-- Only the CX II-T CAS has been tested on hardware; the other models have run against the simulator only.
+- Only the CX II-T CAS has been tested on hardware. The other models, and the waits and stops for a slow
+  calculator, have run against the simulator only.
 - TI's software under Wine connects and shows the calculator, but transfers through its window are untested; one
   calculator only.
 - KDE's Dolphin shows the calculator as a plain folder, not under Devices.
