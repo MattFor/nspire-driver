@@ -395,6 +395,10 @@ storage=92547072/96862208 hw=4`.
   instance so the daemon can route it (a protocol version 2).
 - **No coexistence.** While the TI app runs, `nspired`'s own clients cannot use the handheld. If
   that matters, option (b) is the way out.
+- **A stopped daemon blocks the shim.** The daemon reads every lease request at once, so a request waits only
+  while `nspired` is stopped or hung. Then a WinUSB call waits until `nspired` exits. Under Wine 11.23 neither
+  `shutdown` from another thread nor `SO_SNDTIMEO` ends a blocked send (checked 2026-12-12), so the shim
+  cannot bound it.
 
 ## 7. Test plan
 
@@ -405,8 +409,15 @@ storage=92547072/96862208 hw=4`.
    `PIPE_TRANSFER_TIMEOUT`, handshake checks, watchers, token file mode); `setup` on fake prefixes with a
    fake `wine` (idempotency, upgrade, undo, case-insensitive DLL name, refusals, empty-key detection).
 2. Under Wine (done): the exports with real events and OVERLAPPEDs against an in-process daemon, including
-   the token file through `\\?\unix`:
-   `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test -p nspire-wine --target x86_64-pc-windows-gnu`.
+   the token file through `\\?\unix`. The tests write `$XDG_RUNTIME_DIR/nspired/wine-bridge`, so give them a
+   scratch runtime folder, or they replace the token file of the running `nspired`. Use a scratch prefix too,
+   never the one TI's software is installed in:
+
+   ```sh
+   mkdir -m 700 -p /tmp/wt/xdg /tmp/wt/prefix
+   XDG_RUNTIME_DIR=/tmp/wt/xdg WINEPREFIX=/tmp/wt/prefix WINEDLLOVERRIDES='mscoree,mshtml=' \
+     CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test -p nspire-wine --target x86_64-pc-windows-gnu
+   ```
 3. Harness with the real handheld (done, 5.2): handshake, `getNodeInfo`, `dirEnum`, echo at the frame-size
    edges, hotplug and daemon restart.
 4. Still open: `putFile` / `getFile` on a test folder and a large file (throughput, retransmits), and unplugging

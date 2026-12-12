@@ -11,21 +11,22 @@ use std::fs::{File, OpenOptions};
 use std::io::Write as _;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::ptr;
-use std::sync::atomic::{AtomicUsize, Ordering, fence};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Devices::Usb::{USB_INTERFACE_DESCRIPTOR, WINUSB_INTERFACE_HANDLE, WINUSB_PIPE_INFORMATION};
 use windows_sys::Win32::Foundation::{
-	ERROR_GEN_FAILURE, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING,
-	ERROR_NO_MORE_ITEMS, HANDLE, HWND, SetLastError,
+	CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_GEN_FAILURE, ERROR_INVALID_HANDLE,
+	ERROR_INVALID_PARAMETER, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_NO_MORE_ITEMS, GetLastError, HANDLE, HWND,
+	SetLastError,
 };
 use windows_sys::Win32::System::IO::OVERLAPPED;
 use windows_sys::Win32::System::LibraryLoader::{
 	GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW,
 };
-use windows_sys::Win32::System::Threading::{ResetEvent, SetEvent, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, ResetEvent, SetEvent, WaitForSingleObject};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
 	DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE, DBT_DEVTYP_DEVICEINTERFACE, FindWindowA, SMTO_ABORTIFHUNG,
 	SendMessageTimeoutA, WM_DEVICECHANGE,
@@ -164,25 +165,36 @@ struct Broadcast {
 
 const _: () = assert!(DEVICE_PATH.len() <= 80);
 
+/// The one broadcast the shim sends, in static memory: a message whose `SendMessageTimeoutA` timed out may still
+/// be handled later, and must not find a dead stack frame behind its pointer.
+static BROADCAST: Broadcast = Broadcast {
+	size: size_of::<Broadcast>() as u32,
+	device_type: DBT_DEVTYP_DEVICEINTERFACE,
+	reserved: 0,
+	class: TI_GUID,
+	name: {
+		let mut a = [0u8; 80];
+		let mut i = 0;
+		while i < DEVICE_PATH.len() {
+			a[i] = DEVICE_PATH[i];
+			i += 1;
+		}
+		a
+	},
+};
+
 /// Send `WM_DEVICECHANGE` with `event` for the bridge's device path to the connector's notify window.
 fn notify(w: HWND, event: u32) {
-	let mut b = Broadcast {
-		size: size_of::<Broadcast>() as u32,
-		device_type: DBT_DEVTYP_DEVICEINTERFACE,
-		reserved: 0,
-		class: TI_GUID,
-		name: [0; 80],
-	};
-	b.name[..DEVICE_PATH.len()].copy_from_slice(DEVICE_PATH);
 	let mut result = 0usize;
-	// SAFETY: `w` came from FindWindowA (a stale handle only makes the call fail); `b` and `result` outlive the
-	// call, which is synchronous. Never sent from the receive thread: the handler calls WinUsb_Free, which joins it.
+	// SAFETY: `w` came from FindWindowA (a stale handle only makes the call fail); BROADCAST is static and only
+	// read; `result` is written before the call returns. Never sent from the receive thread: the handler calls
+	// WinUsb_Free, which joins it.
 	let r = unsafe {
 		SendMessageTimeoutA(
 			w,
 			WM_DEVICECHANGE,
 			event as usize,
-			&b as *const Broadcast as isize,
+			&BROADCAST as *const Broadcast as isize,
 			SMTO_ABORTIFHUNG,
 			10_000,
 			&mut result,
@@ -314,9 +326,51 @@ unsafe fn event(ov: *const OVERLAPPED) -> HANDLE {
 	unsafe { ((*ov).hEvent as usize & !1) as HANDLE }
 }
 
+/// `Internal` of an OVERLAPPED, the status the caller polls while the completion writes it from another thread.
+///
+/// # Safety
+/// `ov` points to a valid OVERLAPPED for `'a`.
+unsafe fn internal<'a>(ov: *mut OVERLAPPED) -> &'a AtomicUsize {
+	// SAFETY: per this function's contract; `Internal` is the first field, a usize, so it is aligned for
+	// AtomicUsize, and the caller and the completion only ever touch it through this.
+	unsafe { AtomicUsize::from_ptr(ptr::addr_of_mut!((*ov).Internal)) }
+}
+
+/// A reference of our own to the caller's event, as Windows keeps one: the caller may close its handle once it
+/// saw `Internal` complete, and its handle number may then name another object. Null for no event.
+///
+/// # Safety
+/// `ov` points to a valid OVERLAPPED.
+unsafe fn own_event(ov: *const OVERLAPPED) -> Result<HANDLE, u32> {
+	// SAFETY: per this function's contract.
+	let ev = unsafe { event(ov) };
+	if ev.is_null() {
+		return Ok(ev);
+	}
+	let mut own = ptr::null_mut();
+	// SAFETY: `ev` is the caller's handle; `own` is a valid out pointer.
+	let ok = unsafe {
+		DuplicateHandle(
+			GetCurrentProcess(),
+			ev,
+			GetCurrentProcess(),
+			&mut own,
+			0,
+			FALSE,
+			DUPLICATE_SAME_ACCESS,
+		)
+	};
+	if ok == 0 {
+		// SAFETY: no preconditions.
+		return Err(unsafe { GetLastError() });
+	}
+	Ok(own)
+}
+
 enum Signal {
-	/// Overlapped request: fill in the caller's OVERLAPPED and set its event.
-	Overlapped(*mut OVERLAPPED),
+	/// Overlapped request: fill in the caller's OVERLAPPED and set `event`, our own reference to its event
+	/// (null for none).
+	Overlapped { ov: *mut OVERLAPPED, event: HANDLE },
 	/// Synchronous request: the caller waits on this channel.
 	Blocking(mpsc::Sender<(i32, u32)>),
 }
@@ -342,17 +396,16 @@ impl Completion for Target {
 			unsafe { ptr::copy_nonoverlapping(data.as_ptr(), self.buf, n) };
 		}
 		match self.signal {
-			Signal::Overlapped(ov) => {
-				// SAFETY: as above for `ov`. The event is read before Internal: once Internal leaves STATUS_PENDING
-				// the caller may reuse the OVERLAPPED. Internal is written last, after a release fence, for callers
-				// that poll it (HasOverlappedIoCompleted).
+			Signal::Overlapped { ov, event } => {
+				// SAFETY: as above for `ov`. Internal is written last, with release ordering, for callers that poll it
+				// (HasOverlappedIoCompleted): from then on the caller may reuse the OVERLAPPED and close its event,
+				// so only our own event handle is used after it.
 				unsafe {
-					let ev = event(ov);
-					ptr::addr_of_mut!((*ov).InternalHigh).write_volatile(transferred as usize);
-					fence(Ordering::Release);
-					ptr::addr_of_mut!((*ov).Internal).write_volatile(code as u32 as usize);
-					if !ev.is_null() {
-						SetEvent(ev);
+					(*ov).InternalHigh = transferred as usize;
+					internal(ov).store(code as u32 as usize, Ordering::Release);
+					if !event.is_null() {
+						SetEvent(event);
+						CloseHandle(event);
 					}
 				}
 			}
@@ -392,13 +445,17 @@ unsafe fn transfer(
 	};
 	let cap = if write { 0 } else { len };
 	if !ov.is_null() {
+		// SAFETY: per this function's contract.
+		let event = match unsafe { own_event(ov) } {
+			Ok(e) => e,
+			Err(err) => return fail(err),
+		};
 		// SAFETY: per this function's contract; nothing completes before `submit`.
 		unsafe {
-			(*ov).Internal = status::PENDING as usize;
+			internal(ov).store(status::PENDING as u32 as usize, Ordering::Relaxed);
 			(*ov).InternalHigh = 0;
-			let ev = event(ov);
-			if !ev.is_null() {
-				ResetEvent(ev);
+			if !event.is_null() {
+				ResetEvent(event);
 			}
 			if !done.is_null() {
 				*done = 0;
@@ -408,12 +465,17 @@ unsafe fn transfer(
 		return match submit(Target {
 			buf,
 			cap,
-			signal: Signal::Overlapped(ov),
+			signal: Signal::Overlapped { ov, event },
 		}) {
 			Ok(()) => fail(ERROR_IO_PENDING),
 			Err(code) => {
-				// SAFETY: the request was not queued, so nothing else touches `ov`.
-				unsafe { (*ov).Internal = code as u32 as usize };
+				// SAFETY: the request was not queued, so nothing else touches `ov` or `event`.
+				unsafe {
+					internal(ov).store(code as u32 as usize, Ordering::Relaxed);
+					if !event.is_null() {
+						CloseHandle(event);
+					}
+				}
 				fail(status::to_win32(code))
 			}
 		};
@@ -662,19 +724,15 @@ pub unsafe extern "system" fn WinUsb_GetOverlappedResult(
 	if ov.is_null() || done.is_null() {
 		return fail(ERROR_INVALID_PARAMETER);
 	}
-	let internal = || {
-		// SAFETY: `ov` is valid (caller contract); the acquire fence pairs with the completion's release fence.
-		let v = unsafe { ptr::addr_of!((*ov).Internal).read_volatile() };
-		fence(Ordering::Acquire);
-		v as u32 as i32
-	};
-	if internal() == status::PENDING {
+	// SAFETY: `ov` is valid (caller contract); acquire pairs with the completion's release store.
+	let state = || unsafe { internal(ov) }.load(Ordering::Acquire) as u32 as i32;
+	if state() == status::PENDING {
 		if wait == FALSE {
 			return fail(ERROR_IO_INCOMPLETE);
 		}
 		// SAFETY: `ov` is valid.
 		let ev = unsafe { event(ov) };
-		while internal() == status::PENDING {
+		while state() == status::PENDING {
 			if ev.is_null() {
 				thread::sleep(Duration::from_millis(1));
 			} else {
@@ -683,7 +741,7 @@ pub unsafe extern "system" fn WinUsb_GetOverlappedResult(
 			}
 		}
 	}
-	let code = internal();
+	let code = state();
 	// SAFETY: `ov` is valid and complete; `done` is writable (caller contract).
 	unsafe { *done = (*ov).InternalHigh as u32 };
 	if code < 0 { fail(status::to_win32(code)) } else { TRUE }
@@ -708,9 +766,9 @@ pub unsafe extern "system" fn WinUsb_AbortPipe(h: WINUSB_INTERFACE_HANDLE, pipe:
 
 #[cfg(test)]
 mod tests {
-	//! Run under Wine: `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test -p nspire-wine --target
-	//! x86_64-pc-windows-gnu`. Drives the exports with real events and OVERLAPPEDs against an in-process daemon,
-	//! including the token file read through `\\?\unix`.
+	//! Run under Wine with a scratch `XDG_RUNTIME_DIR` and prefix (wine-bridge.md §7 item 2): they write the
+	//! token file. Drives the exports with real events and OVERLAPPEDs against an in-process daemon, including
+	//! the token file read through `\\?\unix`.
 	use super::*;
 	use crate::proto::{Header, Interface, Op};
 	use std::net::{TcpListener, TcpStream};
@@ -893,6 +951,64 @@ mod tests {
 	#[test]
 	fn the_dll_pins_itself() {
 		assert!(pin_module());
+	}
+
+	#[test]
+	fn the_broadcast_has_the_windows_layout() {
+		assert_eq!(BROADCAST.size, 12 + 16 + 80);
+		assert_eq!(std::mem::offset_of!(Broadcast, name), 28);
+		assert_eq!(&BROADCAST.name[..DEVICE_PATH.len()], DEVICE_PATH);
+	}
+
+	/// The caller saw `Internal` complete, closed its event and got the same handle number for a new one: the
+	/// completion must not signal the new event.
+	#[test]
+	fn completion_never_signals_a_reused_event_handle() {
+		let (go_tx, go_rx) = mpsc::channel::<()>();
+		let _serial = daemon(move |mut s| {
+			let (r, _) = proto::read_frame(&mut s).unwrap();
+			go_rx.recv().unwrap();
+			proto::write_frame(
+				&mut s,
+				Header {
+					tag: r.tag,
+					status: 3,
+					..Header::new(Op::Read, 0x81)
+				},
+				b"abc",
+			)
+			.unwrap();
+			while proto::read_frame(&mut s).is_ok() {}
+		});
+		unsafe {
+			let mut h: WINUSB_INTERFACE_HANDLE = ptr::null_mut();
+			assert_eq!(WinUsb_Initialize(ptr::null_mut(), &mut h), TRUE);
+			let mut rbuf = [0u8; 64];
+			let mut rov = overlapped();
+			assert_eq!(
+				WinUsb_ReadPipe(h, 0x81, rbuf.as_mut_ptr(), 64, ptr::null_mut(), &mut rov),
+				FALSE
+			);
+			assert_eq!(last_error(), ERROR_IO_PENDING);
+			CloseHandle(rov.hEvent);
+			let other = CreateEventA(ptr::null(), TRUE, FALSE, ptr::null());
+			go_tx.send(()).unwrap();
+			let mut n = 0u32;
+			let t0 = Instant::now();
+			while WinUsb_GetOverlappedResult(h, &mut rov, &mut n, FALSE) == FALSE {
+				assert_eq!(last_error(), ERROR_IO_INCOMPLETE);
+				assert!(t0.elapsed() < Duration::from_secs(5));
+				thread::sleep(Duration::from_millis(5));
+			}
+			assert_eq!((n, &rbuf[..3]), (3, &b"abc"[..]));
+			assert_eq!(
+				WaitForSingleObject(other, 0),
+				258,
+				"WAIT_TIMEOUT: the new event stays unsignalled"
+			);
+			CloseHandle(other);
+			assert_eq!(WinUsb_Free(h), TRUE);
+		}
 	}
 
 	#[test]
