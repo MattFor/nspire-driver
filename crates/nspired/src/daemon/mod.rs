@@ -295,8 +295,9 @@ impl Daemon {
 
 	/// Stop: close client connections, end a Wine lease, unmount and release every calculator, remove the
 	/// socket and the token file.
-	pub fn shutdown(mut self) {
-		self.stop();
+	pub fn shutdown(self) {
+		// `Drop` stops it, once.
+		drop(self);
 	}
 
 	fn stop(&mut self) {
