@@ -140,7 +140,8 @@ never hold up other work. What can wait how long:
 - `Calculator::set_cancel` takes a check that runs before each request and every 250 ms while one waits, with how
   long the calculator has been silent. `true` stops the request with a `TransportError::Io` error and resets the
   link before the next one. `Device`, the daemon's handle and `nspired::Client` honour it; OS installation
-  ignores it.
+  ignores it, and so does the Esc that closes a transfer dialog after a successful transfer (about 3 s at most,
+  or 2 s of silence): a stop there would leave the dialog open for the caller's next keys.
 - The daemon cancels a request whose client closed its connection (Ctrl+C in the CLI, a cancelled MCP call, a
   closed desktop window): it checks the socket at each of those polls. `nspired::Client` with a cancel check
   closes its connection when the check says stop, so the daemon stops at once too; the next call reconnects.

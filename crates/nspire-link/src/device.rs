@@ -1,5 +1,6 @@
 //! [`Device`]: the services of protocol.md §8-13 over a [`Link`], implementing [`Calculator`].
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use log::{debug, info, warn};
@@ -69,6 +70,8 @@ const DIALOG_FIRST_LOOK: Duration = Duration::from_millis(60);
 const DIALOG_POLL: Duration = Duration::from_millis(60);
 /// Screenshots after the request before giving up: about 1.5 s on the CX II.
 const DIALOG_LOOKS: u32 = 10;
+/// Silence that ends the dismissal: a screenshot takes about 90 ms.
+const DIALOG_SILENCE: Duration = Duration::from_secs(2);
 /// CX II extended device-info records may be unknown to other OS versions, which then never answer.
 const EXTENDED_TIMEOUT: Duration = Duration::from_millis(1500);
 /// No calculator folder holds this many entries; a device that keeps sending them is broken.
@@ -540,8 +543,17 @@ impl<T: Transport> Device<T> {
 
 	/// After a successful transfer: press Esc once when a transfer dialog opens (see [`Device`]), then wait until
 	/// it has closed so that the next request starts from a clean screen. The request already succeeded, so a
-	/// failure here is logged, not returned.
+	/// failure here is logged, not returned. The caller's stop check waits until the end: a stop here would
+	/// leave the dialog open for the caller's next keys. Only 2 s of silence end it early.
 	fn dismiss_dialog(&mut self) {
+		let cancel = self
+			.link
+			.set_cancel(Some(Arc::new(|quiet: Duration| quiet >= DIALOG_SILENCE)));
+		self.dismiss_dialog_now();
+		self.link.set_cancel(cancel);
+	}
+
+	fn dismiss_dialog_now(&mut self) {
 		// The dialog comes 180-260 ms after the final status; this screenshot (about 90 ms) is still without it.
 		let Some(before) = self.look() else { return };
 		self.link.sleep(DIALOG_FIRST_LOOK);

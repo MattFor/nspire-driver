@@ -1,6 +1,8 @@
 //! Full-stack tests: every `Calculator` operation, for every simulated model and framing, through
 //! `nspire-sim` (built independently from the same spec), plus fault injection.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use nspire_link::{Calculator, Device, EntryKind, Error, Family, Options, TimeSource, TransportError, keys};
@@ -524,6 +526,35 @@ fn transfer_dialogs_are_dismissed() {
 		start.elapsed() < Duration::from_secs(1),
 		"waits must go through Transport::sleep"
 	);
+}
+
+/// A stop that comes after the transfer succeeded waits until its dialog is closed, then holds again.
+#[test]
+fn a_stop_after_a_transfer_still_closes_its_dialog() {
+	let (sim, dev) = connect(Model::NspireCx2TCas.profile());
+	drop(dev);
+	let mut dev = Device::connect_with(
+		sim.reopen().unwrap(),
+		Options {
+			dismiss_dialogs: true,
+			..opts()
+		},
+	)
+	.unwrap();
+	let stop = Arc::new(AtomicBool::new(false));
+	let check = Arc::clone(&stop);
+	dev.set_cancel(Some(Arc::new(move |_| check.load(Ordering::Relaxed))));
+	let at_end = Arc::clone(&stop);
+	dev.write_file("/b.tns", b"two", &mut |p| {
+		if p.done == p.total {
+			at_end.store(true, Ordering::Relaxed);
+		}
+	})
+	.unwrap();
+	sim.advance(Duration::from_secs(1));
+	assert_eq!(sim.dialog(), None);
+	assert_eq!(sim.keys(), vec![keys::ESC]);
+	assert!(dev.list_dir("/").is_err(), "the caller's check holds again");
 }
 
 #[test]

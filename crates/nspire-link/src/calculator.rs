@@ -70,7 +70,9 @@ pub trait Calculator: Send {
 	/// Let later requests stop early: a request whose `cancel` check returns `true` ends within about
 	/// [`CANCEL_POLL`] with a [`crate::TransportError::Io`] error, and the link is reset before the next one, so
 	/// no late answer reaches it. [`Calculator::install_os`] never stops this way: a handheld that takes an
-	/// image is never cut off. `None` removes the check. The default ignores it.
+	/// image is never cut off. Nor does [`crate::Device`]'s dismissal of a transfer dialog after a successful
+	/// transfer (at most about 3 s, or 2 s of silence): a stop there would leave the dialog open for the next
+	/// keys. `None` removes the check. The default ignores it.
 	fn set_cancel(&mut self, cancel: Option<Cancel>) {
 		let _ = cancel;
 	}
