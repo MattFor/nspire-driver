@@ -15,10 +15,10 @@ use std::io::{self, Write};
 use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
-use fuser::{Errno, FileAttr, FileType, INodeNo};
+use fuser::{Errno, FileAttr, FileType, INodeNo, Notifier};
 use log::{debug, error, info, warn};
 use nspire_link::{Calculator, DirEntry, EntryKind, Error, TransportError};
 
@@ -561,6 +561,8 @@ pub(crate) struct Core {
 	/// Where temporary files still in memory go when the mount ends.
 	recovery: PathBuf,
 	scratch_limit: u64,
+	/// The running session's channel to the kernel.
+	pub(crate) kernel: OnceLock<Notifier>,
 }
 
 impl Core {
@@ -589,6 +591,7 @@ impl Core {
 			gid,
 			recovery,
 			scratch_limit: SCRATCH_LIMIT,
+			kernel: OnceLock::new(),
 		}
 	}
 
@@ -735,8 +738,13 @@ impl Core {
 		let mut st = self.state();
 		let node = st.node_mut(ino)?;
 		if node.data.is_none() {
+			let resized = node.size != data.len() as u64;
 			node.size = data.len() as u64;
 			node.data = Some(data);
+			// Changed by another program: the kernel ends reads at the size it cached, until that expires.
+			if resized && let Some(kernel) = self.kernel.get() {
+				let _ = kernel.inval_inode(INodeNo(ino), -1, 0);
+			}
 		}
 		Ok(())
 	}

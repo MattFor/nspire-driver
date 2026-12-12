@@ -951,3 +951,20 @@ fn a_stop_signal_ends_a_program_waiting_in_the_mount() {
 	}
 	assert_eq!(fs::read(env.p("a.tns")).unwrap(), data(1000));
 }
+
+/// Another client grows a file after the mount listed it: a copy out of the mount still gets all of it, while the
+/// kernel still holds the old size.
+#[test]
+fn a_file_grown_elsewhere_is_read_whole() {
+	need_fuse!();
+	let o = MountOptions {
+		cache_ttl: Duration::from_secs(600),
+		..opts()
+	};
+	let env = Env::with("grown", Model::NspireCx2TCas.profile(), o, |sim| {
+		sim.add_file("/a.tns", &data(1000)).unwrap();
+	});
+	assert_eq!(fs::metadata(env.p("a.tns")).unwrap().len(), 1000);
+	env.sim.add_file("/a.tns", &data(30_000)).unwrap();
+	assert_eq!(fs::read(env.p("a.tns")).unwrap(), data(30_000));
+}

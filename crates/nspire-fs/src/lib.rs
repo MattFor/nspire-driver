@@ -40,7 +40,9 @@
 //! copy, which is dropped when the last one closes. Even reading a few bytes therefore transfers the whole
 //! file, and on OS 6.4 every transfer shows a dialog on the handheld, which the daemon has `nspire-link`
 //! dismiss. File managers sniff the first bytes of files whose name does not tell their type; a MIME type
-//! registered for `*.tns` (shared-mime-info glob) saves them a download per file.
+//! registered for `*.tns` (shared-mime-info glob) saves them a download per file. When the fetched copy's size
+//! differs from the listed one (another program changed the file), the kernel is told to drop the size it
+//! cached, so a reader gets the whole file.
 //!
 //! **Writing.** Writes go to a copy in memory, uploaded as one whole file when the writer closes the file
 //! (`flush`) or calls `fsync`. Only the process that opened the file uploads at `close`: a child started
@@ -344,6 +346,7 @@ pub fn mount(calc: SharedCalculator, mountpoint: &Path, opts: MountOptions) -> i
 		session => session?,
 	}
 	.spawn()?;
+	let _ = core.kernel.set(session.notifier());
 	info!(
 		"mounted {} at {}{}",
 		opts.fs_name,
