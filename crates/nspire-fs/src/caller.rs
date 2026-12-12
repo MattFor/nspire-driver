@@ -25,22 +25,21 @@ pub(crate) fn set(pid: u32) {
 	STOPPED.with(|s| s.set(None));
 }
 
-/// Whether thread `pid` has a stop signal pending (it waits in our request, so nothing is delivered).
+/// Whether thread `pid` has a stop signal pending (it waits in our request, so nothing is delivered), or has ended:
+/// a read-ahead carries the pid of the reader that started it, and that reader waits for the page killably, so
+/// Ctrl+C ends it while its read goes on here, and the next reader of the page waits for that read.
 pub(crate) fn told_to_stop(pid: u32) -> bool {
 	if pid == 0 {
 		return false;
 	}
-	let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
-		return false;
+	let status = match std::fs::read_to_string(format!("/proc/{pid}/status")) {
+		Ok(s) => s,
+		Err(e) => return e.kind() == std::io::ErrorKind::NotFound,
 	};
-	let mask = |key: &str| {
-		status
-			.lines()
-			.find_map(|l| l.strip_prefix(key))
-			.and_then(|v| u64::from_str_radix(v.trim(), 16).ok())
-			.unwrap_or(0)
-	};
-	(mask("SigPnd:") | mask("ShdPnd:")) & !mask("SigBlk:") & STOP_SIGNALS != 0
+	let field = |key: &str| status.lines().find_map(|l| l.strip_prefix(key)).map(str::trim);
+	let mask = |key: &str| field(key).and_then(|v| u64::from_str_radix(v, 16).ok()).unwrap_or(0);
+	field("State:").is_some_and(|s| s.starts_with(['Z', 'X']))
+		|| (mask("SigPnd:") | mask("ShdPnd:")) & !mask("SigBlk:") & STOP_SIGNALS != 0
 }
 
 /// Whether the sender of this thread's request was told to stop.
@@ -116,5 +115,18 @@ mod tests {
 		p.kill("-TERM");
 		assert!(told_to_stop(p.pid()));
 		assert!(!told_to_stop(0));
+	}
+
+	#[test]
+	fn an_ended_sender_counts_as_stopped() {
+		let mut c = std::process::Command::new("true").spawn().expect("true");
+		let pid = c.id();
+		while std::fs::read_to_string(format!("/proc/{pid}/status")).is_ok_and(|s| !s.contains("\nState:\tZ")) {
+			std::thread::sleep(Duration::from_millis(5));
+		}
+		assert!(told_to_stop(pid), "a zombie");
+		c.wait().expect("reaped");
+		assert!(told_to_stop(pid), "gone");
+		assert!(!told_to_stop(std::process::id()), "this process");
 	}
 }

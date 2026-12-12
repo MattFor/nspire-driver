@@ -152,7 +152,10 @@ never hold up other work. What can wait how long:
   30 s while the calculator is busy; after that, or when its process is stopped, the release saves the file. A
   release is never stopped and tries again for up to 10 minutes while the calculator is busy. fuser answers the
   kernel's `FUSE_INTERRUPT` with ENOSYS, so the mount checks itself whether the waiting process has SIGINT,
-  SIGTERM, SIGHUP, SIGQUIT or SIGKILL pending and then answers EINTR (otherwise not even SIGKILL ends it).
+  SIGTERM, SIGHUP, SIGQUIT or SIGKILL pending and then answers EINTR (otherwise not even SIGKILL ends it). It
+  also answers EINTR once that process has ended: a read-ahead carries the pid of the reader that started it,
+  and that reader waits for the page killably, so Ctrl+C ends it while its read would hold the calculator and
+  the page for TI's 62 s.
 - The CLI says `still waiting for the calculator (Ctrl+C stops)` once a wait passes 5 s. Ctrl+C ends the
   program; `get` writes no local file before the whole document has arrived.
 

@@ -885,3 +885,63 @@ fn hidden_from_file_managers() {
 		None => eprintln!("skipped: this fusermount keeps no utab entry"),
 	}
 }
+
+/// A program that reads from the mount on a silent calculator ends at once on Ctrl+C, `kill` or `kill -9`, and so
+/// does its read in the mount, which would otherwise hold the calculator (and the page, for the next reader) for
+/// TI's 62 s: the kernel holds even SIGKILL while a request is with the filesystem, fuser never passes its
+/// interrupt on, and a read-ahead outlives the reader that started it.
+#[test]
+fn a_stop_signal_ends_a_program_waiting_in_the_mount() {
+	use std::os::unix::process::ExitStatusExt;
+	need_fuse!();
+	let o = MountOptions {
+		cache_ttl: Duration::from_secs(600),
+		..opts()
+	};
+	let env = Env::with("eintr", Model::NspireCx2TCas.profile(), o, |sim| {
+		sim.add_file("/a.tns", &data(1000)).unwrap();
+	});
+	// Cached now: only the read reaches the calculator, and a read waits as long as TI's software does (62 s).
+	assert_eq!(fs::metadata(env.p("a.tns")).unwrap().len(), 1000);
+	for (sig, n) in [("-INT", 2), ("-TERM", 15), ("-KILL", 9)] {
+		env.sim.hold();
+		let mut cat = Command::new("cat")
+			.arg(env.p("a.tns"))
+			.stdout(std::process::Stdio::null())
+			.spawn()
+			.unwrap();
+		// After a stop the link is reset first, which a held calculator never answers: no frame shows.
+		assert!(
+			eventually(|| env.calc.try_lock().is_err()),
+			"{sig}: no request reached the calculator"
+		);
+		let t = Instant::now();
+		assert!(
+			Command::new("kill")
+				.args([sig, &cat.id().to_string()])
+				.status()
+				.unwrap()
+				.success()
+		);
+		let status = loop {
+			if let Some(s) = cat.try_wait().unwrap() {
+				break s;
+			}
+			if t.elapsed() > Duration::from_secs(5) {
+				let _ = cat.kill();
+				env.sim.release();
+				let _ = cat.wait();
+				panic!("{sig}: cat still waits in the mount after 5 s");
+			}
+			thread::sleep(Duration::from_millis(20));
+		};
+		assert_eq!(status.signal(), Some(n), "{sig}");
+		assert!(t.elapsed() < Duration::from_secs(2), "{sig}: {:?}", t.elapsed());
+		assert!(
+			eventually(|| env.calc.try_lock().is_ok()),
+			"{sig}: the read still holds the calculator"
+		);
+		env.sim.release();
+	}
+	assert_eq!(fs::read(env.p("a.tns")).unwrap(), data(1000));
+}
