@@ -453,6 +453,8 @@ pub mod status {
 	pub const ACCESS_DENIED: i32 = 0xC000_0022_u32 as i32;
 	/// `STATUS_REVISION_MISMATCH`: the daemon speaks another protocol [`super::VERSION`].
 	pub const REVISION_MISMATCH: i32 = 0xC000_0059_u32 as i32;
+	/// `STATUS_INSUFFICIENT_RESOURCES`: every request tag is in use.
+	pub const INSUFFICIENT_RESOURCES: i32 = 0xC000_009A_u32 as i32;
 	/// `STATUS_DEVICE_NOT_CONNECTED`: no handheld, or it was unplugged.
 	pub const DEVICE_NOT_CONNECTED: i32 = 0xC000_009D_u32 as i32;
 	/// `STATUS_IO_TIMEOUT`: the pipe's `PIPE_TRANSFER_TIMEOUT` expired.
@@ -465,14 +467,15 @@ pub mod status {
 	/// The Win32 error `GetLastError` reports for a failed request (what `RtlNtStatusToDosError` gives).
 	pub fn to_win32(status: i32) -> u32 {
 		match status {
-			CANCELLED => 995,             // ERROR_OPERATION_ABORTED
-			DEVICE_NOT_CONNECTED => 1167, // ERROR_DEVICE_NOT_CONNECTED
-			IO_TIMEOUT => 121,            // ERROR_SEM_TIMEOUT
-			ACCESS_DENIED => 5,           // ERROR_ACCESS_DENIED
-			DEVICE_BUSY => 170,           // ERROR_BUSY
-			INVALID_PARAMETER => 87,      // ERROR_INVALID_PARAMETER
-			REVISION_MISMATCH => 1306,    // ERROR_REVISION_MISMATCH
-			_ => 31,                      // ERROR_GEN_FAILURE
+			CANCELLED => 995,               // ERROR_OPERATION_ABORTED
+			DEVICE_NOT_CONNECTED => 1167,   // ERROR_DEVICE_NOT_CONNECTED
+			IO_TIMEOUT => 121,              // ERROR_SEM_TIMEOUT
+			ACCESS_DENIED => 5,             // ERROR_ACCESS_DENIED
+			DEVICE_BUSY => 170,             // ERROR_BUSY
+			INVALID_PARAMETER => 87,        // ERROR_INVALID_PARAMETER
+			REVISION_MISMATCH => 1306,      // ERROR_REVISION_MISMATCH
+			INSUFFICIENT_RESOURCES => 1450, // ERROR_NO_SYSTEM_RESOURCES
+			_ => 31,                        // ERROR_GEN_FAILURE
 		}
 	}
 }
@@ -756,6 +759,7 @@ mod tests {
 		assert_eq!(status::to_win32(status::CANCELLED), 995);
 		assert_eq!(status::to_win32(status::DEVICE_NOT_CONNECTED), 1167);
 		assert_eq!(status::to_win32(status::IO_TIMEOUT), 121);
+		assert_eq!(status::to_win32(status::INSUFFICIENT_RESOURCES), 1450);
 		assert_eq!(status::to_win32(-1), 31);
 	}
 }

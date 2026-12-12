@@ -148,6 +148,10 @@ impl Lease {
 			if st.dead {
 				return Err(status::DEVICE_NOT_CONNECTED);
 			}
+			// Tag 0 is never used, so 65 535 pending requests take every tag.
+			if st.pending.len() >= usize::from(u16::MAX) {
+				return Err(status::INSUFFICIENT_RESOURCES);
+			}
 			let mut tag = st.next_tag;
 			while tag == 0 || st.pending.contains_key(&tag) {
 				tag = tag.wrapping_add(1);
@@ -464,6 +468,25 @@ pub(crate) mod tests {
 		drop(lease);
 		assert_eq!(rd_rx.try_recv().unwrap(), (status::CANCELLED, 0, vec![]));
 		assert!(lost_rx.try_recv().is_err());
+	}
+
+	/// With every tag in use, a request is refused at once instead of looping forever under the state lock.
+	#[test]
+	fn a_full_tag_space_refuses_the_request() {
+		struct Nop;
+		impl Completion for Nop {
+			fn complete(self: Box<Self>, _: i32, _: u32, _: &[u8]) {}
+		}
+		let addr = mock(|mut s| while proto::read_frame(&mut s).is_ok() {});
+		let lease = open(addr).unwrap();
+		for _ in 0..u16::MAX {
+			lease.read(0x81, 64, Box::new(Nop)).unwrap();
+		}
+		let (rd, _) = chan();
+		assert_eq!(lease.read(0x81, 64, rd).unwrap_err(), status::INSUFFICIENT_RESOURCES);
+		lease.abort(0x81);
+		let (rd, _) = chan();
+		lease.read(0x81, 64, rd).unwrap();
 	}
 
 	#[test]
