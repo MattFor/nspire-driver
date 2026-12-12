@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use log::{debug, info, warn};
 
-use crate::calculator::Calculator;
+use crate::calculator::{Calculator, Cancel};
 use crate::error::{Error, Result};
 use crate::keys;
 use crate::link::{Link, LinkConfig, TimeSource};
@@ -167,8 +167,14 @@ impl<T: Transport> Session<'_, T> {
 		Ok(self.link.recv(self.service, self.client, timeout)?.data)
 	}
 
+	/// The next answer within the session's timeout. None in time breaks the link: the answer may still come,
+	/// so the next request resets the link instead of closing this session (protocol.md §2.7).
 	fn recv(&mut self) -> Result<Vec<u8>> {
-		self.recv_timeout(self.timeout)
+		let r = self.recv_timeout(self.timeout);
+		if matches!(r, Err(Error::Transport(TransportError::Timeout))) {
+			self.link.set_broken();
+		}
+		r
 	}
 
 	/// A reply that must start with `cmd`; returns the bytes after it. A status maps to an error.
@@ -375,11 +381,14 @@ impl<T: Transport> Device<T> {
 		if self.rebooting {
 			return Err(Error::Transport(TransportError::Disconnected));
 		}
+		if self.link.stop_requested() {
+			return Err(crate::link::cancelled());
+		}
 		if self.link.is_broken() || self.next_client == OS_CLIENT {
 			self.reconnect()?;
 		}
 		// §4.8: bursts of requests corrupt OS 1.x's memory; tilibs resets before every operation.
-		if self.link.family() == Family::Classic && self.os().is_some_and(|v| v.major == 1) {
+		if (self.link.family() == Family::Classic && self.os().is_some_and(|v| v.major == 1)) || self.link.is_broken() {
 			self.reconnect()?;
 		}
 		Ok(())
@@ -429,6 +438,10 @@ impl<T: Transport> Device<T> {
 			timeout,
 		};
 		let result = f(&mut s);
+		// As in `Session::recv`: a missing answer may still come; never wait twice on a silent handheld.
+		if matches!(result, Err(Error::Transport(TransportError::Timeout))) {
+			self.link.set_broken();
+		}
 		let closed = if self.link.is_broken() {
 			Ok(())
 		} else {
@@ -851,6 +864,20 @@ impl<T: Transport> Calculator for Device<T> {
 	}
 
 	fn install_os(&mut self, image: &[u8], progress: &mut dyn FnMut(Progress)) -> Result<()> {
+		// A handheld that takes an image is never cut off.
+		let cancel = self.link.set_cancel(None);
+		let r = self.install(image, progress);
+		self.link.set_cancel(cancel);
+		r
+	}
+
+	fn set_cancel(&mut self, cancel: Option<Cancel>) {
+		self.link.set_cancel(cancel);
+	}
+}
+
+impl<T: Transport> Device<T> {
+	fn install(&mut self, image: &[u8], progress: &mut dyn FnMut(Progress)) -> Result<()> {
 		let Ok(size) = u32::try_from(image.len()) else {
 			return Err(Error::Refused(format!(
 				"install OS: {} bytes exceeds the 4 GiB protocol limit",

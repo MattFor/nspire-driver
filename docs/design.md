@@ -80,7 +80,8 @@ and 16-bit colour), OS extension and quirks, and every crate's test suite runs a
     `{"id": 1, "ok": <result>}` (with payload for `read_file`/`screenshot`) or
     `{"id": 1, "error": {"kind": "<nspire_link::Error variant>", "message": "..."}}`.
   - `nspired::Client` implements `nspire_link::Calculator` over this socket.
-- Requests to one device are serialised; the FUSE layer and IPC clients share the same device handle.
+- Requests to one device are serialised; the FUSE layer and IPC clients share the same device handle. A request
+  waits at most 3 s (`Config::queue_wait`) for the one running, then gets `Busy` naming it (see "Waits").
 - Wine bridge (see `wine-bridge.md`): a loopback TCP listener on 127.0.0.1 guarded by a random token in a 0600
   file under `$XDG_RUNTIME_DIR` (Wine's Winsock has no AF_UNIX). It grants the TI software an exclusive raw lease
   on a device's bulk pipes (read/write/abort, zero-length packet on short-packet-terminate, arrival/removal
@@ -118,6 +119,32 @@ progress bars on a TTY only, shell completions and man pages generated at run ti
 binary's simulator backend, which only the cargo feature `sim` compiles in (off by default, so release builds
 leave the simulator out): `cargo test -p nspire-cli --features sim`, or `--features nspire-cli/sim` on a
 workspace run.
+
+## Waits
+
+TI's software waits long for a slow handheld (protocol.md §2.7), and so does `nspire-link`. These waits must
+never hold up other work. What can wait how long:
+
+| Wait                                                    | Longest                         | Ends early when                                    |
+|---------------------------------------------------------|---------------------------------|----------------------------------------------------|
+| A file-service reply (list, stat, put, copy, rename...) | 62 s                            | the caller's cancel check says stop                |
+| The first data of a GetFile                             | 152 s                           | the same                                           |
+| Other replies (device info, screenshot, key)            | 10 s                            | the same                                           |
+| Resends of a frame without an ACK (CX II)               | 60 s                            | the same                                           |
+| Each reply during an OS installation                    | 62 s                            | never: a handheld that takes an image is never cut |
+| A daemon request behind another one on the same device  | 3 s (`queue_wait`), then `Busy` |                                                    |
+
+- A reply that does not come in time is waited for once. The session is not closed (its disconnect would wait on
+  the silent handheld again); the next request resets the link, so no late reply is read as its own.
+- `Calculator::set_cancel` takes a check that runs before each request and every 250 ms while one waits, with how
+  long the calculator has been silent. `true` stops the request with a `TransportError::Io` error and resets the
+  link before the next one. `Device`, the daemon's handle and `nspired::Client` honour it; OS installation
+  ignores it.
+- The daemon cancels a request whose client closed its connection (Ctrl+C in the CLI, a cancelled MCP call, a
+  closed desktop window): it checks the socket at each of those polls. `nspired::Client` with a cancel check
+  closes its connection when the check says stop, so the daemon stops at once too; the next call reconnects.
+- What never blocks on a device: `nspire devices` and every status call, `watch`, the manager's table, and
+  requests to other calculators. The Wine bridge lease waits like a request (then TI's software gets "busy").
 
 ## Quality bar
 

@@ -147,14 +147,15 @@ fn handheld_packets_between_request_and_reply() {
 	dev.into_transport().done();
 }
 
+/// A request whose answer does not come in time is not closed (that would wait on the silent handheld again for
+/// the disconnect's ACK): the next request resets the link, and the late answer dies with the reset.
 #[test]
-fn late_reply_of_an_abandoned_session_is_skipped() {
+fn a_timed_out_session_is_reset_not_closed() {
 	fn steps<B: Builder>(mut b: B) -> Script {
-		b.session(0x8000, sid::ECHO, &[(b"slow", &[])]);
-		b.request(0x8001, sid::ECHO, b"fast");
-		b.reply(sid::ECHO, 0x8000, b"slow, for the abandoned client");
-		b.reply(sid::ECHO, 0x8001, b"fast");
-		b.close(0x8001, sid::ECHO);
+		b.request(0x8000, sid::ECHO, b"slow");
+		b.reset();
+		b.handshake();
+		b.session(0x8000, sid::ECHO, &[(b"fast", &[b"fast"])]);
 		b.into_script()
 	}
 	for script in [steps(Nnse::with_handshake()), steps(Classic::with_handshake())] {

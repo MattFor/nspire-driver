@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use log::{debug, trace, warn};
 
+use crate::calculator::{CANCEL_POLL, Cancel};
 use crate::error::{Error, Result};
 use crate::nnse::{self, Frame, OPT_ACK, OPT_RETRANSMIT, svc};
 use crate::packet::{self, ACK_FLAG, DecodeError, Packet, addr, sid};
@@ -95,6 +96,11 @@ fn is_timeout(e: &Error) -> bool {
 	matches!(e, Error::Transport(TransportError::Timeout))
 }
 
+/// What a request stopped by its caller's [`Cancel`] check fails with.
+pub(crate) fn cancelled() -> Error {
+	Error::Transport(TransportError::Io("cancelled while waiting for the calculator".into()))
+}
+
 /// One link to one calculator.
 pub(crate) struct Link<T> {
 	t: T,
@@ -118,6 +124,9 @@ pub(crate) struct Link<T> {
 	n_addr: bool,
 	n_ctrl: bool,
 	need_assign: bool,
+	cancel: Option<Cancel>,
+	/// How long the calculator has sent nothing since the last packet we sent (not counting resends).
+	quiet: Duration,
 }
 
 impl<T: Transport> Link<T> {
@@ -142,7 +151,20 @@ impl<T: Transport> Link<T> {
 			n_addr: false,
 			n_ctrl: false,
 			need_assign: false,
+			cancel: None,
+			quiet: Duration::ZERO,
 		}
+	}
+
+	/// See [`crate::Calculator::set_cancel`].
+	pub fn set_cancel(&mut self, cancel: Option<Cancel>) -> Option<Cancel> {
+		self.quiet = Duration::ZERO;
+		std::mem::replace(&mut self.cancel, cancel)
+	}
+
+	/// The caller's check asks to stop.
+	pub fn stop_requested(&self) -> bool {
+		self.cancel.as_ref().is_some_and(|c| c(self.quiet))
 	}
 
 	pub fn family(&self) -> Family {
@@ -279,6 +301,7 @@ impl<T: Transport> Link<T> {
 	/// Deliver one packet reliably.
 	pub fn send(&mut self, p: &Packet) -> Result<()> {
 		self.ensure_up()?;
+		self.quiet = Duration::ZERO;
 		if p.data.len() > self.max_data() {
 			return Err(Error::Protocol(format!(
 				"internal: {}-byte packet for this framing",
@@ -449,16 +472,46 @@ impl<T: Transport> Link<T> {
 				self.drop_partial();
 				return Err(timeout());
 			}
-			match self.t.read(&mut self.buf, left) {
+			let Some(n) = self.read(left)? else {
+				self.drop_partial();
+				return Err(timeout());
+			};
+			let n = n.min(self.buf.len());
+			trace!("IN  {}", hex(&self.buf[..n]));
+			self.rx_boundary = self.rx.len();
+			self.rx.extend_from_slice(&self.buf[..n]);
+		}
+	}
+
+	/// One transfer within `left`; `None` when nothing came. With a [`Cancel`] check the wait goes in slices of
+	/// [`CANCEL_POLL`], counted as waited when they time out (a simulator's time passes in its reads), and a
+	/// stop leaves the link broken: the next request resets it, so no late answer is read as its own.
+	fn read(&mut self, left: Duration) -> Result<Option<usize>> {
+		let mut waited = Duration::ZERO;
+		loop {
+			let slice = if self.cancel.is_some() {
+				(left - waited).min(CANCEL_POLL)
+			} else {
+				left
+			};
+			match self.t.read(&mut self.buf, slice) {
 				Ok(n) => {
-					let n = n.min(self.buf.len());
-					trace!("IN  {}", hex(&self.buf[..n]));
-					self.rx_boundary = self.rx.len();
-					self.rx.extend_from_slice(&self.buf[..n]);
+					if n > 0 {
+						self.quiet = Duration::ZERO;
+					}
+					return Ok(Some(n));
 				}
 				Err(TransportError::Timeout) => {
-					self.drop_partial();
-					return Err(timeout());
+					waited += slice;
+					self.quiet += slice;
+					if waited >= left {
+						return Ok(None);
+					}
+					if self.stop_requested() {
+						debug!("the caller stopped the request");
+						self.set_broken();
+						return Err(cancelled());
+					}
 				}
 				Err(e) => {
 					self.set_broken();

@@ -14,10 +14,10 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use log::{debug, info, warn};
-use nspire_link::{Calculator, Error, Key, Progress, Result, TransportError};
+use nspire_link::{Calculator, Cancel, Error, Key, Progress, Result, TransportError};
 use serde_json::{Map, Value, json};
 
-use super::handle::{DeviceHandle, HandleCalc};
+use super::handle::HandleCalc;
 use super::manager::Shared;
 use crate::proto::{self, DeviceEvent, Op, WireEntry, WireInfo, WireKey};
 use crate::select::Selector;
@@ -225,8 +225,18 @@ fn queue(tx: &SyncSender<Out>, json: &Map<String, Value>, payload: Option<Vec<u8
 	}
 }
 
+/// Whether the client has closed its connection: a request it is still waiting for is then cancelled. Data it sent
+/// meanwhile (a next request) means it is still there.
+fn gone(s: &UnixStream) -> bool {
+	let mut probe = [0u8; 1];
+	let flags = rustix::net::RecvFlags::PEEK | rustix::net::RecvFlags::DONTWAIT;
+	matches!(rustix::net::recv(s, &mut probe[..], flags), Ok((0, _)))
+}
+
 fn serve_client(stream: UnixStream, shared: &Arc<Shared>, idle_timeout: Duration) {
 	let Ok(write_half) = stream.try_clone() else { return };
+	let Ok(probe) = stream.try_clone() else { return };
+	let gone: Cancel = Arc::new(move |_| gone(&probe));
 	let (tx, rx) = mpsc::sync_channel::<Out>(QUEUE);
 	let Ok(writer) = thread::Builder::new()
 		.name("ipc-writer".into())
@@ -262,7 +272,7 @@ fn serve_client(stream: UnixStream, shared: &Arc<Shared>, idle_timeout: Duration
 			id = Value::Null;
 		}
 		// Everything that can be refused is refused from the JSON part: answered at once, the payload then skipped.
-		let checked = match check(shared, &head, watch.is_some()) {
+		let checked = match check(shared, &head, watch.is_some(), &gone) {
 			Ok(c) => c,
 			Err(e) => {
 				queue(&tx, &proto::error_reply(&id, &e), None);
@@ -309,12 +319,12 @@ type Reply = Option<(Value, Option<Vec<u8>>)>;
 /// A request that passed [`check`]: its op and, for device ops, the calculator.
 struct Checked {
 	op: Op,
-	handle: Option<Arc<DeviceHandle>>,
+	calc: Option<HandleCalc>,
 }
 
 /// Validate a request from its JSON part alone: id, op, payload presence, one watch per connection, and the
 /// calculator (resolved, not leased) for device ops.
-fn check(shared: &Shared, head: &proto::Head, watching: bool) -> Result<Checked> {
+fn check(shared: &Shared, head: &proto::Head, watching: bool, gone: &Cancel) -> Result<Checked> {
 	let id_len = head
 		.json
 		.get("id")
@@ -329,7 +339,7 @@ fn check(shared: &Shared, head: &proto::Head, watching: bool) -> Result<Checked>
 		(false, true) => return Err(Error::Protocol(format!("{} takes no payload", op.name()))),
 		_ => {}
 	}
-	let handle = match op {
+	let calc = match op {
 		Op::Watch if watching => return Err(Error::Protocol("this connection is already watching".into())),
 		Op::Devices | Op::Watch => None,
 		_ => {
@@ -340,10 +350,12 @@ fn check(shared: &Shared, head: &proto::Head, watching: bool) -> Result<Checked>
 					"the calculator is in use by TI's software through the Wine bridge".into(),
 				));
 			}
-			Some(handle)
+			let mut calc = HandleCalc::new(handle);
+			calc.set_cancel(Some(Arc::clone(gone)));
+			Some(calc)
 		}
 	};
-	Ok(Checked { op, handle })
+	Ok(Checked { op, calc })
 }
 
 fn run(
@@ -356,7 +368,7 @@ fn run(
 	watch: &mut Option<u64>,
 ) -> Result<Reply> {
 	let op = c.op;
-	let Some(handle) = c.handle else {
+	let Some(mut calc) = c.calc else {
 		if op == Op::Watch {
 			let (tx, id) = (tx.clone(), id.clone());
 			*watch = shared.subscribe(Box::new(move |ev: Option<&DeviceEvent>| {
@@ -380,7 +392,6 @@ fn run(
 		}
 		return Ok(Some((json!(shared.summaries()), None)));
 	};
-	let mut calc = HandleCalc(handle);
 	let mut last: Option<Instant> = None;
 	let mut progress = |p: Progress| {
 		if p.done < p.total && last.is_some_and(|l| l.elapsed() < PROGRESS_EVERY) {

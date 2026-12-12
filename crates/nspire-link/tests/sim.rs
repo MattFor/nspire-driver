@@ -784,6 +784,74 @@ fn unacknowledged_frames_are_resent_for_60_s() {
 	assert_eq!(sends, 50);
 }
 
+/// A handheld that stops answering mid-request is waited on once (152 s for the first data of a read), not
+/// again for the session's disconnect (60 s of resends): the next request resets the link instead.
+#[test]
+fn a_missing_answer_is_waited_for_once() {
+	for p in both() {
+		let label = format!("{:?} config {}", p.model, p.usb_config);
+		let (sim, mut dev) = connect(p);
+		sim.add_file("/a.tns", &data(4000)).unwrap();
+		let (start, arm) = (sim.now(), sim.clone());
+		let e = dev
+			.read_file("/a.tns", &mut |pr| {
+				if pr.done == 0 {
+					arm.inject(Fault::Stall);
+				}
+			})
+			.unwrap_err();
+		assert!(matches!(e, Error::Transport(TransportError::Timeout)), "{label}: {e}");
+		let waited = sim.now() - start;
+		assert!(waited < Duration::from_secs(155), "{label}: {waited:?}");
+		sim.clear_faults();
+		assert_eq!(dev.read_file("/a.tns", &mut |_| {}).unwrap(), data(4000), "{label}");
+	}
+}
+
+/// A caller's cancel check ends a wait within a poll, in the transport's time; the next request gets its own
+/// answer, never the late one; an OS installation ignores the check.
+#[test]
+fn a_cancelled_wait_ends_at_once() {
+	for p in both() {
+		let label = format!("{:?} config {}", p.model, p.usb_config);
+		let (sim, mut dev) = connect(p.clone());
+		sim.add_file("/a.tns", &data(10)).unwrap();
+		sim.inject(slow_files(50));
+		let polls = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+		let counted = polls.clone();
+		dev.set_cancel(Some(std::sync::Arc::new(move |quiet| {
+			counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+			quiet >= Duration::from_secs(5)
+		})));
+		let start = sim.now();
+		let e = dev.list_dir("/").unwrap_err();
+		assert!(
+			matches!(&e, Error::Transport(TransportError::Io(m)) if m.contains("cancelled")),
+			"{label}: {e}"
+		);
+		let waited = sim.now() - start;
+		assert!(
+			waited >= Duration::from_secs(5) && waited < Duration::from_secs(6),
+			"{label}: {waited:?}"
+		);
+		assert!(polls.load(std::sync::atomic::Ordering::SeqCst) >= 20, "{label}");
+
+		dev.set_cancel(None);
+		sim.add_file("/b.tns", &data(20)).unwrap();
+		let names: Vec<String> = dev.list_dir("/").unwrap().into_iter().map(|e| e.name).collect();
+		assert_eq!(names, ["a.tns", "b.tns"], "{label}");
+		sim.advance(Duration::from_secs(60));
+		assert_eq!(dev.stat("/b.tns").unwrap().size, 20, "{label}");
+
+		dev.set_cancel(Some(std::sync::Arc::new(|_| true)));
+		assert!(dev.info().is_err(), "{label}");
+		let image = os_image(&p, 3000);
+		dev.install_os(&image, &mut |_| {})
+			.unwrap_or_else(|e| panic!("{label}: {e}"));
+		assert_eq!(sim.installed_os_images(), vec![image], "{label}");
+	}
+}
+
 /// The long waits only hold while the calculator is on the bus: one that leaves fails the request at once.
 #[test]
 fn a_vanished_calculator_fails_at_once() {

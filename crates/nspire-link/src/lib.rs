@@ -45,7 +45,7 @@ pub mod usb;
 #[cfg(test)]
 mod tests;
 
-pub use calculator::Calculator;
+pub use calculator::{CANCEL_POLL, Calculator, Cancel};
 pub use device::{Device, KEY_PAUSE, Options, is_key_transfer};
 pub use error::{Error, Result};
 pub use link::TimeSource;

@@ -223,9 +223,12 @@ Recommended, and what `nspire-link` does: TI's values. Wait 62 s for the reply t
 152 s for the first data of a GetFile and 62 s for each reply during OS installation. Resend an un-ACKed NNSE
 frame every 1.2 s, 50 times (60 s). TI's waits for other services and for classic NavNet ACKs were not read:
 `nspire-link` waits 10 s for other replies and 5 s for a classic ACK. Treat `LIBUSB_ERROR_NO_DEVICE` as the
-end of the session at once. A link that dies without leaving USB is then reported after up to 62 s + 60 s: the
-reply wait, then the resends of the session's disconnect (152 s + 60 s while a GetFile waits for its first
-data). [inferred]
+end of the session at once. When a reply does not come in time, `nspire-link` does not close the session: its
+disconnect would wait on the silent handheld for another 60 s of resends. It resets the link (§2.4) before the
+next request instead, and a late reply dies with the reset. A link that dies without leaving USB is then
+reported after the reply wait (62 s, 152 s while a GetFile waits for its first data), or after 60 s of resends
+when the request itself gets no ACK. A caller may stop a wait sooner (`Calculator::set_cancel`, checked every
+250 ms); the link is then reset the same way. An OS installation is never stopped. [inferred]
 
 ### 2.8 Sleep, unplug, reconnect
 

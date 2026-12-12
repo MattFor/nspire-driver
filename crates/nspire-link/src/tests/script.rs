@@ -122,6 +122,8 @@ pub(crate) trait Builder {
 	fn calc_unsolicited(&mut self, src_addr: u16, src_sid: u16, dst_sid: u16, data: &[u8]);
 	/// The full handshake.
 	fn handshake(&mut self);
+	/// The host resets the transport (it succeeds).
+	fn reset(&mut self);
 	fn into_script(self) -> Script;
 
 	fn request(&mut self, client: u16, service: u16, data: &[u8]) {
@@ -268,6 +270,10 @@ impl Builder for Nnse {
 		}
 		self.hseq = 4;
 		self.cseq = 0x0545;
+	}
+
+	fn reset(&mut self) {
+		self.steps.push(Step::Reset(Ok(())));
 	}
 
 	fn into_script(self) -> Script {
@@ -432,6 +438,10 @@ impl Builder for Classic {
 		self.steps.push(Step::Out(f[1].bytes.clone()));
 		self.hseq = 1;
 		self.cseq = 1;
+	}
+
+	fn reset(&mut self) {
+		self.steps.push(Step::Reset(Ok(())));
 	}
 
 	fn into_script(self) -> Script {

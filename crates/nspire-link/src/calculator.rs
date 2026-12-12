@@ -1,7 +1,18 @@
 //! The high-level operations every backend offers: a direct USB link, the simulator, or the daemon client.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use crate::error::Result;
 use crate::types::{DeviceInfo, DirEntry, Key, Progress, Screenshot};
+
+/// A caller's stop check for [`Calculator::set_cancel`]: called before each request and about every
+/// [`CANCEL_POLL`] while one waits on the calculator, with how long the calculator has sent nothing (since the
+/// last request or answer). `true` stops the request.
+pub type Cancel = Arc<dyn Fn(Duration) -> bool + Send + Sync>;
+
+/// How often a [`Cancel`] check runs while a request waits on the calculator.
+pub const CANCEL_POLL: Duration = Duration::from_millis(250);
 
 /// Operations on one connected calculator. Paths are absolute calculator paths such as `/School/notes.tns`;
 /// `/` is the calculator's document root ("My Documents").
@@ -55,4 +66,12 @@ pub trait Calculator: Send {
 	/// Send and install an operating system image. The calculator reboots afterwards. Progress covers the
 	/// upload in its first half and the installation in its second.
 	fn install_os(&mut self, image: &[u8], progress: &mut dyn FnMut(Progress)) -> Result<()>;
+
+	/// Let later requests stop early: a request whose `cancel` check returns `true` ends within about
+	/// [`CANCEL_POLL`] with a [`crate::TransportError::Io`] error, and the link is reset before the next one, so
+	/// no late answer reaches it. [`Calculator::install_os`] never stops this way: a handheld that takes an
+	/// image is never cut off. `None` removes the check. The default ignores it.
+	fn set_cancel(&mut self, cancel: Option<Cancel>) {
+		let _ = cancel;
+	}
 }

@@ -222,6 +222,60 @@ fn a_slow_calculator_holds_up_nobody() {
 	second.info().unwrap();
 }
 
+/// A client that goes away (a closed socket, or its own cancel check) ends its request in the daemon at once; the
+/// next request gets its own answer. The next request would get Busy after the 1 s queue wait if the first still
+/// ran: the calculator answers nothing until 1.5 s.
+#[test]
+fn a_client_that_leaves_ends_its_request() {
+	let h = Harness::start_with(|c| c.queue_wait = Duration::from_secs(1));
+	let (sim, id) = h.attach(Model::NspireCx2TCas);
+	h.ready(id);
+	sim.add_file("/x/b.tns", b"B").unwrap();
+	let socket = h.socket();
+
+	let mut leaving = UnixStream::connect(&socket).unwrap();
+	sim.clear_frames();
+	sim.hold();
+	let mut m = Map::new();
+	m.insert("id".into(), json!(1));
+	m.insert("op".into(), json!("list_dir"));
+	m.insert("path".into(), json!("/"));
+	proto::write_frame(&mut leaving, &m, None).unwrap();
+	wait_for_request(&sim);
+	drop(leaving);
+	let t = Instant::now();
+	let next = {
+		let socket = socket.clone();
+		thread::spawn(move || Client::open(&socket, &Selector::Any).unwrap().list_dir("/x"))
+	};
+	thread::sleep(Duration::from_millis(1500));
+	sim.release();
+	let names: Vec<String> = next.join().unwrap().unwrap().into_iter().map(|e| e.name).collect();
+	assert_eq!(names, ["b.tns"]);
+	assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+
+	let mut c = client(&h);
+	c.set_cancel(Some(std::sync::Arc::new(|quiet| quiet >= Duration::from_millis(300))));
+	sim.hold();
+	let t = Instant::now();
+	match c.list_dir("/") {
+		Err(Error::Transport(TransportError::Io(m))) => assert!(m.contains("cancelled"), "{m}"),
+		other => panic!("{other:?}"),
+	}
+	assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+	let t = Instant::now();
+	let next = {
+		let socket = socket.clone();
+		thread::spawn(move || Client::open(&socket, &Selector::Any).unwrap().stat("/x/b.tns"))
+	};
+	thread::sleep(Duration::from_millis(1500));
+	sim.release();
+	assert_eq!(next.join().unwrap().unwrap().size, 1);
+	assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+	c.set_cancel(None);
+	assert_eq!(c.list_dir("/x").unwrap().len(), 1);
+}
+
 #[test]
 fn keys_from_two_clients_are_paced_together() {
 	let h = Harness::start();

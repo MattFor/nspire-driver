@@ -8,7 +8,10 @@ use std::time::Duration;
 
 use log::debug;
 use nspire_link::usb::{self, Config};
-use nspire_link::{Calculator, Device, DeviceInfo, DirEntry, Error, Key, Progress, Result, Screenshot, TransportError};
+use nspire_link::{
+	CANCEL_POLL, Calculator, Cancel, Device, DeviceInfo, DirEntry, Error, Key, Progress, Result, Screenshot,
+	TransportError,
+};
 use serde_json::{Map, Value, json};
 
 use crate::proto::{self, DeviceEvent, DeviceState, DeviceSummary, Frame, Op, WireEntry, WireError, WireInfo, WireKey};
@@ -21,22 +24,40 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(600);
 /// How long connecting and the first exchange may take before the daemon counts as not answering.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 
+fn timed_out(e: &io::Error) -> bool {
+	matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
+}
+
 fn conn_err(e: io::Error) -> Error {
-	match e.kind() {
-		io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => Error::Transport(TransportError::Timeout),
-		_ => Error::Transport(TransportError::Io(format!("connection to nspired: {e}"))),
+	if timed_out(&e) {
+		Error::Transport(TransportError::Timeout)
+	} else {
+		Error::Transport(TransportError::Io(format!("connection to nspired: {e}")))
 	}
+}
+
+fn cancelled() -> Error {
+	Error::Transport(TransportError::Io("cancelled while waiting for the calculator".into()))
 }
 
 /// A connection to the daemon, pinned to one calculator. Implements [`Calculator`]; requests are serialised with
 /// every other user of that calculator (the file manager, other clients) by the daemon.
-#[derive(Debug)]
 pub struct Client {
 	stream: UnixStream,
 	path: PathBuf,
 	next_id: u64,
 	device: Option<String>,
 	timeout: Duration,
+	cancel: Option<Cancel>,
+}
+
+impl std::fmt::Debug for Client {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("Client")
+			.field("path", &self.path)
+			.field("device", &self.device)
+			.finish()
+	}
 }
 
 impl Client {
@@ -52,6 +73,7 @@ impl Client {
 			next_id: 1,
 			device: None,
 			timeout: REPLY_TIMEOUT,
+			cancel: None,
 		})
 	}
 
@@ -117,14 +139,32 @@ impl Client {
 		})
 	}
 
+	/// The next frame. With a cancel check, waits for its first byte in slices of [`CANCEL_POLL`]; a stop closes
+	/// the connection, which makes the daemon end the request at once (the next request reconnects).
 	fn read(&mut self) -> Result<Frame> {
 		let s = &self.stream;
-		match proto::read_frame(&mut &*s, |t| s.set_read_timeout(t), Some(self.timeout), self.timeout) {
-			Ok(Some(f)) => Ok(f),
-			Ok(None) => Err(Error::Transport(TransportError::Io(
-				"nspired closed the connection".into(),
-			))),
-			Err(e) => Err(conn_err(e)),
+		let mut quiet = Duration::ZERO;
+		loop {
+			let first = match &self.cancel {
+				Some(_) => CANCEL_POLL.min(self.timeout.saturating_sub(quiet)),
+				None => self.timeout,
+			};
+			match proto::read_frame(&mut &*s, |t| s.set_read_timeout(t), Some(first), self.timeout) {
+				Ok(Some(f)) => return Ok(f),
+				Ok(None) => {
+					return Err(Error::Transport(TransportError::Io(
+						"nspired closed the connection".into(),
+					)));
+				}
+				Err(e) if timed_out(&e) && self.cancel.is_some() && quiet + first < self.timeout => {
+					quiet += first;
+					if self.cancel.as_ref().is_some_and(|c| c(quiet)) {
+						let _ = s.shutdown(std::net::Shutdown::Both);
+						return Err(cancelled());
+					}
+				}
+				Err(e) => return Err(conn_err(e)),
+			}
 		}
 	}
 
@@ -142,6 +182,9 @@ impl Client {
 		args.insert("op".into(), json!(op.name()));
 		if let (Some(d), false) = (&self.device, matches!(op, Op::Devices | Op::Watch)) {
 			args.insert("device".into(), json!(d));
+		}
+		if self.cancel.as_ref().is_some_and(|c| c(Duration::ZERO)) {
+			return Err(cancelled());
 		}
 		self.revive().map_err(conn_err)?;
 		proto::write_frame(&mut self.stream, &args, payload).map_err(conn_err)?;
@@ -280,7 +323,15 @@ impl Calculator for Client {
 	}
 
 	fn install_os(&mut self, image: &[u8], progress: &mut dyn FnMut(Progress)) -> Result<()> {
-		self.call(Op::InstallOs, Map::new(), Some(image), progress).map(drop)
+		// Never cut off a handheld that takes an image.
+		let cancel = self.cancel.take();
+		let r = self.call(Op::InstallOs, Map::new(), Some(image), progress).map(drop);
+		self.cancel = cancel;
+		r
+	}
+
+	fn set_cancel(&mut self, cancel: Option<Cancel>) {
+		self.cancel = cancel;
 	}
 }
 

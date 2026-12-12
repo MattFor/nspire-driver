@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use log::{debug, info, warn};
 use nspire_link::{
-	Calculator, Device, DeviceInfo, DirEntry, Error, Family, Key, Options, Progress, Result, Screenshot, Transport,
-	TransportError,
+	Calculator, Cancel, Device, DeviceInfo, DirEntry, Error, Family, Key, Options, Progress, Result, Screenshot,
+	Transport, TransportError,
 };
 use nspire_wine::proto::Interface;
 
@@ -429,63 +429,90 @@ pub fn clean_info(mut i: DeviceInfo) -> DeviceInfo {
 }
 
 /// [`Calculator`] over a [`DeviceHandle`]: what the FUSE filesystem and the IPC server use.
-#[derive(Clone, Debug)]
-pub struct HandleCalc(pub Arc<DeviceHandle>);
+#[derive(Clone)]
+pub struct HandleCalc(pub Arc<DeviceHandle>, Option<Cancel>);
+
+impl std::fmt::Debug for HandleCalc {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_tuple("HandleCalc").field(&self.0).finish()
+	}
+}
+
+impl HandleCalc {
+	/// Requests on `handle`, without a cancel check.
+	pub fn new(handle: Arc<DeviceHandle>) -> HandleCalc {
+		HandleCalc(handle, None)
+	}
+
+	/// One request with this caller's cancel check on the link.
+	fn run<R>(&self, op: &'static str, f: impl FnOnce(&mut Device<WatchedTransport>) -> Result<R>) -> Result<R> {
+		self.0.with(op, |d| {
+			d.set_cancel(self.1.clone());
+			let r = f(d);
+			d.set_cancel(None);
+			r
+		})
+	}
+}
 
 impl Calculator for HandleCalc {
 	fn info(&mut self) -> Result<DeviceInfo> {
-		self.0.with("info", |d| d.info()).map(clean_info)
+		self.run("info", |d| d.info()).map(clean_info)
 	}
 
 	fn list_dir(&mut self, path: &str) -> Result<Vec<DirEntry>> {
-		self.0.with("list_dir", |d| d.list_dir(path))
+		self.run("list_dir", |d| d.list_dir(path))
 	}
 
 	fn stat(&mut self, path: &str) -> Result<DirEntry> {
-		self.0.with("stat", |d| d.stat(path))
+		self.run("stat", |d| d.stat(path))
 	}
 
 	fn read_file(&mut self, path: &str, progress: &mut dyn FnMut(Progress)) -> Result<Vec<u8>> {
-		self.0.with("read_file", |d| d.read_file(path, progress))
+		self.run("read_file", |d| d.read_file(path, progress))
 	}
 
 	fn write_file(&mut self, path: &str, data: &[u8], progress: &mut dyn FnMut(Progress)) -> Result<()> {
-		self.0.with("write_file", |d| d.write_file(path, data, progress))
+		self.run("write_file", |d| d.write_file(path, data, progress))
 	}
 
 	fn delete_file(&mut self, path: &str) -> Result<()> {
-		self.0.with("delete_file", |d| d.delete_file(path))
+		self.run("delete_file", |d| d.delete_file(path))
 	}
 
 	fn create_dir(&mut self, path: &str) -> Result<()> {
-		self.0.with("create_dir", |d| d.create_dir(path))
+		self.run("create_dir", |d| d.create_dir(path))
 	}
 
 	fn delete_dir(&mut self, path: &str) -> Result<()> {
-		self.0.with("delete_dir", |d| d.delete_dir(path))
+		self.run("delete_dir", |d| d.delete_dir(path))
 	}
 
 	fn rename(&mut self, from: &str, to: &str) -> Result<()> {
-		self.0.with("rename", |d| d.rename(from, to))
+		self.run("rename", |d| d.rename(from, to))
 	}
 
 	fn copy_file(&mut self, from: &str, to: &str, overwrite: bool) -> Result<()> {
-		self.0.with("copy_file", |d| d.copy_file(from, to, overwrite))
+		self.run("copy_file", |d| d.copy_file(from, to, overwrite))
 	}
 
 	fn screenshot(&mut self) -> Result<Screenshot> {
-		self.0.with("screenshot", |d| d.screenshot())
+		self.run("screenshot", |d| d.screenshot())
 	}
 
 	fn send_key(&mut self, key: Key) -> Result<()> {
-		self.0.with("send_key", |d| d.send_key(key))
+		self.run("send_key", |d| d.send_key(key))
 	}
 
 	fn install_os(&mut self, image: &[u8], progress: &mut dyn FnMut(Progress)) -> Result<()> {
-		let r = self.0.with("install_os", |d| d.install_os(image, progress));
+		let r = self.run("install_os", |d| d.install_os(image, progress));
 		if r.is_ok() {
 			self.0.expect_reboot.store(true, Ordering::SeqCst);
 		}
 		r
+	}
+
+	fn set_cancel(&mut self, cancel: Option<Cancel>) {
+		self.1 = cancel;
 	}
 }
