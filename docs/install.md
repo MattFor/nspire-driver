@@ -23,6 +23,11 @@ plus a systemd user unit when systemd is the init) and asks before installing th
 to overwrite a file it did not install. `--no-udev` leaves the rule out; `--bin-dir DIR` installs prebuilt binaries
 from `DIR` instead of building.
 
+The MIME type works only while it is the one `*.tns` type. Wine writes a second one when TI's software is installed
+(`~/.local/share/mime/packages/x-wine-extension-tns.xml`). GIO is then unsure of the type and reads every `.tns` file
+to guess it: on a mounted calculator, a file manager downloads each document of a folder it shows. Remove Wine's
+type, then run `update-mime-database ~/.local/share/mime`. Wine can write it again when TI's software runs.
+
 ## USB access
 
 [`packaging/udev/70-ti-nspire.rules`](../packaging/udev/70-ti-nspire.rules) matches TI's vendor ID `0451` with the

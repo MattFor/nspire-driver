@@ -2,6 +2,8 @@
 <!--
   TI-Nspire documents by name. File managers then know a .tns file's type without reading its first bytes,
   which on a mounted calculator would download the whole file and show a transfer dialog on the handheld.
+  Only while this is the one *.tns glob: with a second one (Wine's x-wine-extension-tns.xml) GIO reads the file
+  to choose, whatever the glob weights (docs/install.md).
   Install: xdg-mime install packaging/mime/nspire-driver.xml (per user), or copy it to
   /usr/share/mime/packages/ and run update-mime-database /usr/share/mime.
 -->
