@@ -26,7 +26,9 @@
 //! ```
 
 mod image;
+// Test fixtures for this workspace and its dependants, not a stable API.
 #[cfg(feature = "test-server")]
+#[doc(hidden)]
 pub mod test_server;
 
 use std::fs::{self, File, OpenOptions};
@@ -37,6 +39,7 @@ use std::time::Duration;
 use nspire_link::{DeviceInfo, Progress, Version, model};
 
 #[cfg(feature = "test-server")]
+#[doc(hidden)]
 pub use image::fake;
 pub use image::{ImageInfo, image_info, parse_version};
 
@@ -47,6 +50,7 @@ const USER_AGENT: &str = concat!("nspire-update/", env!("CARGO_PKG_VERSION"));
 
 /// Everything that can go wrong; messages name the URL, file or model.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
 	/// No OS product is known for what the calculator reports.
 	#[error("no TI OS is known for this calculator ({0})")]
@@ -111,6 +115,7 @@ fn io_err(path: &Path) -> impl FnOnce(io::Error) -> Error + '_ {
 
 /// A licence TI attaches to its OS downloads.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct License {
 	/// Stable key under which an acceptance is remembered.
 	pub id: &'static str,
@@ -150,6 +155,7 @@ pub const CLASSIC_LICENSE: License = License {
 
 /// One OS product: the image extension and the handhelds that take it.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Product {
 	/// OS extension with the dot, lower case: `.tcc2`.
 	pub extension: &'static str,
@@ -259,6 +265,7 @@ pub fn version_string(v: Version) -> String {
 
 /// The newest OS TI offers for a product.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OsRelease {
 	/// Product (extension, models, download page, licence).
 	pub product: &'static Product,

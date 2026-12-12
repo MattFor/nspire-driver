@@ -24,6 +24,7 @@ use crate::transport::{Family, Transport, TransportError};
 /// On OS 6.4 the reply does not set the clock the handheld uses for file timestamps (§12.8); TI's software and
 /// libnspire send the host's clock, which is the default. Classic framing has no TIME exchange.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TimeSource {
 	/// The host's clock, as seconds since 1970-01-01 UTC.
 	#[default]

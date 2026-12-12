@@ -23,6 +23,7 @@ pub const PID_CX_II: u16 = 0xE022;
 
 /// What a TI USB product ID is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum UsbKind {
 	/// A handheld this library talks to.
 	Handheld,
@@ -137,6 +138,7 @@ pub fn native_family(pid: u16) -> Family {
 
 /// Screen pixel format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Screen {
 	/// 4-bit greyscale (Clickpad / Touchpad).
 	Grey4,

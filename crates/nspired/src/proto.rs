@@ -357,7 +357,10 @@ pub fn error_to_wire(e: &Error) -> WireError {
 			TransportError::PermissionDenied(s) => ("Transport", Some("PermissionDenied"), Some(s)),
 			TransportError::Busy(s) => ("Transport", Some("Busy"), Some(s)),
 			TransportError::Io(s) => ("Transport", Some("Io"), Some(s)),
+			// Both enums are non_exhaustive; error_from_wire reads these two as Io and Protocol with the message.
+			_ => ("Transport", None, None),
 		},
+		_ => ("Protocol", None, None),
 	};
 	WireError {
 		kind: kind.into(),

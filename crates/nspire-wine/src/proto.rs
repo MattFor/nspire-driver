@@ -81,6 +81,7 @@ impl TryFrom<u8> for Op {
 
 /// Protocol errors.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ProtoError {
 	/// The connection failed or closed.
 	#[error("bridge connection: {0}")]

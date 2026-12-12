@@ -558,6 +558,8 @@ pub(crate) fn errno(e: &Error) -> Errno {
 		// As a stop for silence: the link's own wait (a reset's handshake) can end first.
 		Error::Transport(TransportError::Timeout) => Errno::ETIMEDOUT,
 		Error::Protocol(_) | Error::Transport(_) => Errno::EIO,
+		// Error is non_exhaustive: a variant added later is an I/O error until it gets its own errno.
+		_ => Errno::EIO,
 	}
 }
 

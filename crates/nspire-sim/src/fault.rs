@@ -14,6 +14,7 @@ pub enum Direction {
 
 /// Points in a session where [`Fault::DisconnectAt`] unplugs the device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Phase {
 	/// When the host answers the handshake (NNSE ADDR reply, classic address assignment).
 	Handshake,
@@ -31,6 +32,7 @@ pub enum Phase {
 
 /// One injectable fault.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Fault {
 	/// Lose the next `count` transfers in `dir`. Lost OUT transfers are never seen by the device; lost IN
 	/// transfers count as sent (the NNSE device then retransmits).

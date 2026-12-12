@@ -23,6 +23,7 @@ pub const NNSE_OPT_RETRANSMIT: u8 = 0x08;
 
 /// Why a byte string is not a valid packet or frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DecodeError {
 	/// Fewer bytes than the header or the announced length.
 	Truncated,

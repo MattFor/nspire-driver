@@ -99,9 +99,34 @@ jobs:
           name: dist-wine
           path: dist/*
 
+  # Release-only, so ordinary pushes cost no CI minutes. Run it before tagging too (CONTRIBUTING.md, Releasing):
+  # a tag that fails here stays without a release.
+  semver:
+    name: Semver check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+
+      - name: Compare each library crate with its newest version on crates.io
+        # nspire-cli has no library. A crate's first release has nothing to compare with.
+        run: |
+          for crate in nspire-link nspire-tns nspire-sim nspire-fs nspire-update nspire-wine nspired; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate")
+            case $code in
+              200) cargo semver-checks --package "$crate" ;;
+              404) echo "$crate is not on crates.io yet" ;;
+              *) echo "::error::crates.io index answered $code for $crate"; exit 1 ;;
+            esac
+          done
+
   release:
     name: GitHub release
-    needs: [ci, build, wine]
+    needs: [ci, build, wine, semver]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

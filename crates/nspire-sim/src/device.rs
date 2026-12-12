@@ -31,6 +31,7 @@ pub struct FrameRecord {
 
 /// A modal dialog on the handheld's screen (§12.11). A new one replaces the open one.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Dialog {
 	/// "Document Received — Folder: …, Document: …" after a PutFile (buttons Open, Go To, OK).
 	DocumentReceived {
@@ -57,6 +58,7 @@ pub enum Dialog {
 
 /// How the handheld's clock, used for file timestamps, runs (§12.8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Timestamps {
 	/// Seconds since the last reboot (the real unit, whose clock was never set). The value is the uptime the
 	/// device has when the simulator starts.
@@ -67,6 +69,7 @@ pub enum Timestamps {
 
 /// Link state as the device sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LinkState {
 	/// Not on the bus.
 	Absent,
@@ -83,6 +86,7 @@ pub enum LinkState {
 
 /// Why opening the device fails, for testing a host's error reporting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum OpenRefusal {
 	/// The device node exists but the user may not open it (no udev rule).
 	PermissionDenied,

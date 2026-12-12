@@ -8,6 +8,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Everything a calculator operation can fail with. Variants map to errno values in the FUSE layer. Messages
 /// name the path or operation.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
 	/// The path (or its parent folder) does not exist on the calculator.
 	#[error("no such file or directory: {0}")]

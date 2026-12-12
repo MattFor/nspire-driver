@@ -12,6 +12,7 @@ use crate::proto::{DeviceState, DeviceSummary};
 
 /// A calculator, as a user names it (`nspire --device`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Selector {
 	/// The only calculator, or else the only usable one (ready, opening or leased).
 	#[default]
@@ -78,6 +79,7 @@ impl From<&str> for Selector {
 
 /// Why no single usable calculator could be had.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ConnectError {
 	/// Nothing is plugged in.
 	#[error("no TI-Nspire calculator is connected")]

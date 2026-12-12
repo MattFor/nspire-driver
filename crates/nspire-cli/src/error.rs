@@ -185,7 +185,10 @@ impl From<LinkError> for CliError {
 					"another program has the calculator open (TI's software, another nspire command); close it and retry",
 				),
 				TransportError::Io(m) => CliError::new(FAILURE, "io", format!("USB error: {m}")),
+				// The library's error enums are non_exhaustive: a variant added later fails plainly.
+				_ => CliError::new(FAILURE, "io", message),
 			},
+			_ => CliError::failure("error", message),
 		}
 	}
 }
@@ -220,6 +223,7 @@ impl From<nspired::ConnectError> for CliError {
 			C::Unavailable(m) => CliError::new(FAILURE, "unavailable", m),
 			C::NoDaemon | C::Daemon(_) => CliError::new(FAILURE, "daemon", message),
 			C::Link(e) => e.into(),
+			_ => CliError::failure("error", message),
 		}
 	}
 }
@@ -261,6 +265,7 @@ impl From<nspire_update::Error> for CliError {
 			U::Corrupt(_) => CliError::failure("corrupt_image", message),
 			U::WrongImage(_) => CliError::new(USAGE, "wrong_os_image", message),
 			U::Io { path, source } => CliError::io(&path, &source),
+			_ => CliError::failure("error", message),
 		}
 	}
 }

@@ -326,10 +326,8 @@ fn corrupt_wrong_and_missing_downloads_are_refused() {
 		fake::cx2(".tco2", v(6, 4, 0, 74), 50_000),
 	] {
 		let dir = tempfile::tempdir().unwrap();
-		let r = OsRelease {
-			size: other.len() as u64,
-			..r.clone()
-		};
+		let mut r = r.clone();
+		r.size = other.len() as u64;
 		s.route("/tcc2", Route::file(other, None));
 		let e = c.download(&r, dir.path(), &mut |_| {}).unwrap_err();
 		assert!(matches!(&e, Error::Corrupt(m) if m.contains("announced")), "{e}");

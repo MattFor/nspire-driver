@@ -20,20 +20,25 @@
 //! # }
 //! ```
 //!
-//! With the default `daemon` feature the crate also contains the daemon itself ([`daemon`]); clients that only
+//! With the default `daemon` feature the crate also contains the daemon itself (module `daemon`, the `nspired`
+//! binary's internals, not a stable API); clients that only
 //! need [`connect`], [`list_devices`], [`watch`] and [`Client`] depend on it with `default-features = false`.
 
 mod client;
+// The IPC wire format: shared with the daemon, its tests and the CLI's, not a stable API.
+#[doc(hidden)]
 pub mod proto;
 mod select;
 
+// The binary's internals; public for `main.rs` and the integration tests.
 #[cfg(feature = "daemon")]
+#[doc(hidden)]
 pub mod daemon;
 
 use std::path::{Path, PathBuf};
 
 pub use client::{Client, Watch, connect, connect_via, list_devices, list_devices_via, watch, watch_via};
-pub use proto::{DeviceEvent, DeviceState, DeviceSummary};
+pub use proto::{DeviceEvent, DeviceState, DeviceSummary, MAX_PAYLOAD};
 pub use select::{ConnectError, Selector, select, state_error};
 
 /// The IPC socket, relative to the runtime directory. Its folder is private (0700) and also holds the Wine

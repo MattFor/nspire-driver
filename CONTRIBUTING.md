@@ -37,6 +37,20 @@ mingw-w64 to link it. It is the only crate allowed `unsafe`, and only in its `sh
 Commit messages: imperative, sentence case, no full stop, under 72 characters (`Retry NNSE frames after a stall`).
 Put formatting-only changes in their own commit and user-visible changes under `## [Unreleased]` in `CHANGELOG.md`.
 
+## Releasing
+
+The library crates follow SemVer from 1.0.0: a change to a public item that breaks a caller needs a major version.
+
+- Mark a new public enum, and a struct that may get fields, `#[non_exhaustive]`.
+- Keep internals `pub(crate)`. A module public only for this workspace's binaries and tests is `#[doc(hidden)]`.
+- Before `release`, compare the API with crates.io (`cargo install --locked cargo-semver-checks` once):
+
+```sh
+cargo semver-checks --workspace --exclude nspire-cli
+```
+
+`release.yml` runs the same check and stops the release when it fails.
+
 ## Hardware tests
 
 Each crate that talks to a calculator has a `tests/hardware.rs`, ignored by default:

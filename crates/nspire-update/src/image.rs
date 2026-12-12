@@ -14,6 +14,7 @@ use crate::Error;
 
 /// What an OS image says about itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ImageInfo {
 	/// OS extension with the dot, lower case: `.tcc2`.
 	pub extension: String,

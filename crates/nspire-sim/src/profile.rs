@@ -13,6 +13,7 @@ pub const PID_CX2: u16 = 0xE022;
 
 /// Every TI-Nspire handheld model with a USB link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Model {
 	/// TI-Nspire with the original Clickpad keypad.
 	NspireClickpad,
@@ -103,6 +104,7 @@ impl Model {
 
 /// What a classic handheld does after the address assignment (§4.6, §4.8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Login {
 	/// Nothing (OS 1.1, every CX II).
 	None,

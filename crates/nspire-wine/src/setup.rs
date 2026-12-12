@@ -70,6 +70,7 @@ const CONNECTOR_NEEDS: [&[u8]; 11] = [
 
 /// Why setup refused or failed.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum SetupError {
 	/// No `system.reg` and `drive_c`.
 	#[error("{0} is not a Wine prefix")]
@@ -103,6 +104,7 @@ pub enum SetupError {
 
 /// What setup did, for the user.
 #[derive(Debug, Default)]
+#[non_exhaustive]
 pub struct Report {
 	/// One line per change made.
 	pub changes: Vec<String>,

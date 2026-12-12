@@ -14,6 +14,7 @@ pub enum Family {
 
 /// Errors below the protocol layer.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum TransportError {
 	/// Nothing arrived before the timeout.
 	#[error("timed out")]
