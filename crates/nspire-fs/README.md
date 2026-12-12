@@ -7,7 +7,8 @@ Part of [nspire-driver](https://github.com/MattFor/nspire-driver). `mount` serve
 documents are files, folders are folders. The calculator moves whole files only, so a file is fetched on its
 first read and uploaded when the writer closes it. Tools' temporary files (`.goutputstream-*`, rsync's
 `.name.XXXXXX`, `*.part`, ...) stay in memory until they are renamed to a `.tns` name; any still there when the
-mount ends are saved to `~/.cache/nspire/unsaved/`, and names the calculator cannot store are refused. The crate
+mount ends are saved to `~/.cache/nspire/unsaved/`, as are changes the calculator never got. Names the calculator
+cannot store are refused. The crate
 documentation describes how each file operation maps onto the calculator.
 
 ## Usage

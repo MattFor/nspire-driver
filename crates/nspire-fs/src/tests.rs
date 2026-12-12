@@ -1341,6 +1341,50 @@ fn temporary_files_are_saved_when_the_mount_ends() {
 	nowhere.rescue();
 }
 
+/// Changes the calculator never got are not dropped: a close that gives up keeps them, and so does the end of the
+/// mount while a release still tries to save them.
+#[test]
+fn unsaved_documents_go_to_the_recovery_folder() {
+	let fake = Fake::new();
+	fake.put("/a.tns", b"abc").dir("/D");
+	let dir = temp_folder("unsaved");
+	let core = fake.core_saving_to(LONG, false, dir.clone());
+	let d = ino(&core, "/D").unwrap();
+
+	// A new document whose save fails, and a change to an existing one.
+	fake.fail("write /D/n.tns", Error::Transport(TransportError::Disconnected));
+	assert_eq!(cp_in(&core, d, "n.tns", b"new"), Err(Errno::EIO));
+	let fh = core.open(ino(&core, "/a.tns").unwrap(), true).unwrap();
+	core.write(fh, 0, b"xyz").unwrap();
+	fake.fail("write /a.tns", Error::StorageFull);
+	assert_eq!(core.flush(fh).unwrap_err(), Errno::ENOSPC);
+	core.release(fh);
+	assert_eq!(std::fs::read(dir.join("D/n.tns")).unwrap(), b"new");
+	assert_eq!(std::fs::read(dir.join("a.tns")).unwrap(), b"xyz");
+	assert_eq!(fake.file("/a.tns").unwrap(), b"abc");
+	assert_eq!(
+		std::fs::metadata(dir.join("a.tns")).unwrap().permissions().mode() & 0o777,
+		0o600
+	);
+
+	// The mount ends while a document is still unsaved; a saved one is not copied.
+	let fh = core.open(ino(&core, "/a.tns").unwrap(), true).unwrap();
+	core.write(fh, 0, b"XY").unwrap();
+	let (_, done) = core.create(ROOT, os("done.tns"), true, false).unwrap();
+	core.write(done, 0, b"ok").unwrap();
+	core.flush(done).unwrap();
+	core.rescue();
+	assert_eq!(std::fs::read(dir.join("a.tns")).unwrap(), b"xyz", "never overwritten");
+	assert_eq!(std::fs::read(dir.join("a.tns (2)")).unwrap(), b"XYc");
+	assert!(!dir.join("done.tns").exists());
+	// The release that saves it later changes nothing there.
+	core.release(fh);
+	core.release(done);
+	assert_eq!(fake.file("/a.tns").unwrap(), b"XYc");
+	assert!(!dir.join("a.tns (3)").exists());
+	std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn truncate_with_only_readers_open_changes_the_calculator_at_once() {
 	let fake = Fake::new();

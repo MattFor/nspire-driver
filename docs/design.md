@@ -151,7 +151,8 @@ never hold up other work. What can wait how long:
   the last listing, or fails alone with EBUSY or ETIMEDOUT, and for the next 30 s these requests answer from the
   last listing without asking. Reads and writes keep the long waits: they move the data. A close waits up to
   30 s while the calculator is busy; after that, or when its process is stopped, the release saves the file. A
-  release is never stopped and tries again for up to 10 minutes while the calculator is busy. fuser answers the
+  release is never stopped and tries again for up to 10 minutes while the calculator is busy. Changes that a
+  release could not save, or that are still unsaved when the mount ends, go to the recovery folder. fuser answers the
   kernel's `FUSE_INTERRUPT` with ENOSYS, so the mount checks itself whether the waiting process has SIGINT,
   SIGTERM, SIGHUP, SIGQUIT or SIGKILL pending and then answers EINTR (otherwise not even SIGKILL ends it). It
   also answers EINTR once that process has ended: a read-ahead carries the pid of the reader that started it,

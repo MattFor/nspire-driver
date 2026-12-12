@@ -439,9 +439,8 @@ impl State {
 	}
 
 	/// A handle closed: free the contents of a closed calculator file, drop a document that never reached the
-	/// calculator, forget an unlinked node.
-	fn close(&mut self, ino: u64, write: bool) {
-		let path = self.path(ino).unwrap_or_default();
+	/// calculator, forget an unlinked node. Changes the calculator did not get go to the recovery folder first.
+	fn close(&mut self, ino: u64, write: bool, recovery: &Path) {
 		let Some(n) = self.nodes.get_mut(&ino) else {
 			return;
 		};
@@ -454,25 +453,63 @@ impl State {
 			self.nodes.remove(&ino);
 			return;
 		}
+		if n.dirty {
+			self.keep(ino, recovery);
+		}
+		let Some(n) = self.nodes.get_mut(&ino) else {
+			return;
+		};
 		match n.backing {
 			Backing::Device => {
+				n.data = None;
+				// The next edit starts from the calculator's copy: its own recovery file, if any.
+				n.rescued = None;
 				if n.dirty {
-					error!("changes to {path} were not saved to the calculator");
 					n.dirty = false;
 					let parent = n.parent;
-					n.data = None;
 					self.stale(parent);
-				} else {
-					n.data = None;
 				}
 			}
 			Backing::Pending => {
-				error!("{path} was not saved to the calculator");
 				let parent = n.parent;
 				self.unlink(ino);
 				self.stale(parent);
 			}
 			Backing::Local => {}
+		}
+	}
+
+	/// Write the contents of `ino`, which exist only in memory, to `<recovery>/<path on the calculator>` and log
+	/// it. A version saved before is not saved again; a later one goes to the same place; a file of an earlier
+	/// mount is never overwritten.
+	fn keep(&mut self, ino: u64, recovery: &Path) {
+		let Ok(path) = self.path(ino) else {
+			return;
+		};
+		let Some(n) = self.nodes.get_mut(&ino) else {
+			return;
+		};
+		let target = match &n.rescued {
+			Some((v, _)) if *v == n.version => return,
+			Some((_, saved)) => saved.clone(),
+			None => free_name(&recovery.join(path.trim_start_matches('/'))),
+		};
+		let what = if n.backing == Backing::Local {
+			"only existed in memory (the calculator stores .tns documents)"
+		} else {
+			"has changes that were not saved to the calculator"
+		};
+		match save(&target, n.data.as_deref().unwrap_or_default()) {
+			Ok(()) => {
+				let saved = format!("{path} {what}: saved to {}", target.display());
+				if n.backing == Backing::Local {
+					warn!("{saved}");
+				} else {
+					error!("{saved}");
+				}
+				n.rescued = Some((n.version, target));
+			}
+			Err(e) => error!("{path} {what} and could not be saved to {}: {e}", target.display()),
 		}
 	}
 }
@@ -1015,7 +1052,7 @@ impl Core {
 			};
 			let retry = h.write && st.needs_upload(h.ino) && st.nodes.get(&h.ino).is_some_and(|n| !n.failed);
 			if !retry {
-				st.close(h.ino, h.write);
+				st.close(h.ino, h.write, &self.recovery);
 				return;
 			}
 			h.ino
@@ -1026,7 +1063,7 @@ impl Core {
 			Err(e) => debug!("upload at release failed: {e:?}"),
 			Ok(()) => {}
 		}
-		self.state().close(ino, true);
+		self.state().close(ino, true, &self.recovery);
 	}
 
 	pub(crate) fn opendir(&self, ino: u64) -> Result<u64, Errno> {
@@ -1401,43 +1438,19 @@ impl Core {
 		}
 	}
 
-	/// Save the temporary files still in memory to the recovery folder, at `<recovery>/<path on the
-	/// calculator>`, each logged; called when the mount ends. A file saved before is saved again only if it
-	/// changed, to the same place; an existing file of an earlier mount is never overwritten.
+	/// Save what only lives in memory to the recovery folder (see [`State::keep`]): temporary files, and changes
+	/// the calculator did not get yet, such as a save that a release still retries. Called when the mount ends.
 	pub(crate) fn rescue(&self) {
 		let mut st = self.state();
 		let mut inos: Vec<u64> = st
 			.nodes
 			.iter()
-			.filter(|(_, n)| n.backing == Backing::Local && n.linked)
+			.filter(|(_, n)| n.linked && (n.backing == Backing::Local || n.dirty))
 			.map(|(&ino, _)| ino)
 			.collect();
 		inos.sort_unstable();
 		for ino in inos {
-			let Ok(path) = st.path(ino) else {
-				continue;
-			};
-			let Some(n) = st.nodes.get_mut(&ino) else {
-				continue;
-			};
-			let target = match &n.rescued {
-				Some((v, _)) if *v == n.version => continue,
-				Some((_, saved)) => saved.clone(),
-				None => free_name(&self.recovery.join(path.trim_start_matches('/'))),
-			};
-			match save(&target, n.data.as_deref().unwrap_or_default()) {
-				Ok(()) => {
-					warn!(
-						"{path} only existed in memory (the calculator stores .tns documents): saved to {}",
-						target.display()
-					);
-					n.rescued = Some((n.version, target));
-				}
-				Err(e) => error!(
-					"{path} only existed in memory and could not be saved to {}: {e}",
-					target.display()
-				),
-			}
+			st.keep(ino, &self.recovery);
 		}
 	}
 

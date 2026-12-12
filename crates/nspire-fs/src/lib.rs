@@ -49,7 +49,10 @@
 //! full, `EIO` when the link failed, `EBUSY` while TI's software holds the calculator through the Wine bridge.
 //! After a failed upload the folder is listed again, so the mount shows what the calculator kept (the previous
 //! version, when it refused the file for lack of space); a new file whose upload failed disappears when it is
-//! closed. A write into part of an existing file fetches the file first;
+//! closed. Changes that never reached the calculator (the last close failed, a release gave up after 10 minutes
+//! of a busy calculator, or the mount ended first) are written to the recovery folder described below, at the
+//! file's path, with ` (2)`, ` (3)`, ... for each later failed edit. A write into part of an existing file
+//! fetches the file first;
 //! `O_TRUNC` and `truncate` to zero do not. `truncate(2)` on a file that no handle has open for writing changes
 //! the calculator at once (readers then see the new length) and returns the upload's error; with a writer open
 //! it waits for that writer's close. An upload that only `release` can do (writes through `mmap` after
@@ -127,9 +130,9 @@
 //!
 //! **Unmount.** [`Mount::unmount`] and dropping the [`Mount`] unmount lazily (`fusermount3 -u -z`): a mount in
 //! use disappears from the namespace at once and its filesystem keeps serving open files until they are
-//! closed. Temporary files still in memory are saved to the recovery folder before `unmount` returns, and
-//! again, if they changed, when a lazily unmounted filesystem finally ends. If the process dies without
-//! unmounting, the mount point is left "not connected" until `fusermount3 -u` runs on it.
+//! closed. Temporary files and unsaved changes still in memory are saved to the recovery folder before `unmount`
+//! returns, and again, if they changed, when a lazily unmounted filesystem finally ends. If the process dies
+//! without unmounting, the mount point is left "not connected" until `fusermount3 -u` runs on it.
 
 mod caller;
 mod core;
@@ -225,7 +228,7 @@ impl Mount {
 
 	/// Unmount. A mount in use (an open file, a shell inside it) is detached at once and its filesystem ends
 	/// when the last file is closed (lazy unmount); this returns after at most about two seconds either way.
-	/// Temporary files still in memory are saved to the recovery folder before it returns.
+	/// Temporary files and unsaved changes still in memory are saved to the recovery folder before it returns.
 	pub fn unmount(mut self) -> io::Result<()> {
 		self.finish()
 	}
