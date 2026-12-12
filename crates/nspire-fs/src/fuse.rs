@@ -12,27 +12,49 @@ use fuser::{
 	ReplyStatx, ReplyWrite, ReplyXattr, Request, StatxMask, TimeOrNow, WriteFlags,
 };
 
+use log::warn;
+
 use crate::caller;
 use crate::core::{BLOCK, Core};
 
 /// Longest name the calculator takes: a top-level entry of `MAX_PATH` bytes with its `/`.
 const NAME_LEN: u32 = nspire_link::path::MAX_PATH as u32 - 1;
 
+/// The process that opened each file handle. A child started meanwhile closes its inherited copy at exec, and
+/// the kernel flushes then too: only the opener's own close may upload a half-written file.
+type Openers = Arc<Mutex<HashMap<u64, u32>>>;
+
 pub(crate) struct NspireFs {
 	pub(crate) core: Arc<Core>,
-	/// The process that opened each file handle. A child started meanwhile closes its inherited copy at exec,
-	/// and the kernel flushes then too: only the opener's own close may upload a half-written file.
-	pub(crate) openers: Mutex<HashMap<u64, u32>>,
+	pub(crate) openers: Openers,
 }
 
-impl NspireFs {
-	fn opened(&self, req: &Request, fh: u64) {
-		if let Some(t) = tgid(req.pid()) {
-			self.openers
-				.lock()
-				.unwrap_or_else(PoisonError::into_inner)
-				.insert(fh, t);
-		}
+fn opened(openers: &Openers, opener: Option<u32>, fh: u64) {
+	if let Some(t) = opener {
+		openers.lock().unwrap_or_else(PoisonError::into_inner).insert(fh, t);
+	}
+}
+
+/// Serve a request that may wait for the calculator on a thread of its own, as sent by thread `pid`. The few
+/// FUSE threads then never wait for the calculator, so requests the cache answers never queue behind slow ones.
+fn detached(pid: u32, job: impl FnOnce() + Send + 'static) {
+	let slot = Arc::new(Mutex::new(Some(job)));
+	let theirs = Arc::clone(&slot);
+	let spawned = std::thread::Builder::new()
+		.name("nspire-fs-wait".into())
+		.spawn(move || run(pid, &theirs));
+	if let Err(e) = spawned {
+		// The request may hold the only copy of a document: serve it here rather than drop it.
+		warn!("cannot start a thread for a request ({e}); serving it on a FUSE thread");
+		run(pid, &slot);
+	}
+}
+
+fn run(pid: u32, slot: &Mutex<Option<impl FnOnce()>>) {
+	caller::set(pid);
+	let job = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+	if let Some(job) = job {
+		job();
 	}
 }
 
@@ -54,19 +76,19 @@ impl Filesystem for NspireFs {
 	}
 
 	fn lookup(&self, req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
-		caller::set(req.pid());
-		match self.core.lookup(parent.0, name) {
-			Ok(attr) => reply.entry(&self.core.ttl, &attr, Generation(0)),
+		let (core, name) = (Arc::clone(&self.core), name.to_owned());
+		detached(req.pid(), move || match core.lookup(parent.0, &name) {
+			Ok(attr) => reply.entry(&core.ttl, &attr, Generation(0)),
 			Err(e) => reply.error(e),
-		}
+		});
 	}
 
 	fn getattr(&self, req: &Request, ino: INodeNo, _fh: Option<FileHandle>, reply: ReplyAttr) {
-		caller::set(req.pid());
-		match self.core.getattr(ino.0) {
-			Ok(attr) => reply.attr(&self.core.ttl, &attr),
+		let core = Arc::clone(&self.core);
+		detached(req.pid(), move || match core.getattr(ino.0) {
+			Ok(attr) => reply.attr(&core.ttl, &attr),
 			Err(e) => reply.error(e),
-		}
+		});
 	}
 
 	/// fuser's default logs a warning for each mount; the kernel then uses `getattr` for good.
@@ -101,11 +123,11 @@ impl Filesystem for NspireFs {
 		_kill_suid_gid: bool,
 		reply: ReplyAttr,
 	) {
-		caller::set(req.pid());
-		match self.core.setattr(ino.0, size) {
-			Ok(attr) => reply.attr(&self.core.ttl, &attr),
+		let core = Arc::clone(&self.core);
+		detached(req.pid(), move || match core.setattr(ino.0, size) {
+			Ok(attr) => reply.attr(&core.ttl, &attr),
 			Err(e) => reply.error(e),
-		}
+		});
 	}
 
 	fn mknod(
@@ -119,11 +141,12 @@ impl Filesystem for NspireFs {
 		_owner: Owner,
 		reply: ReplyEntry,
 	) {
-		caller::set(req.pid());
-		match self.core.mknod(parent.0, name, mode & libc::S_IFMT == libc::S_IFREG) {
-			Ok(attr) => reply.entry(&self.core.ttl, &attr, Generation(0)),
+		let (core, name) = (Arc::clone(&self.core), name.to_owned());
+		let regular = mode & libc::S_IFMT == libc::S_IFREG;
+		detached(req.pid(), move || match core.mknod(parent.0, &name, regular) {
+			Ok(attr) => reply.entry(&core.ttl, &attr, Generation(0)),
 			Err(e) => reply.error(e),
-		}
+		});
 	}
 
 	fn mkdir(
@@ -136,21 +159,21 @@ impl Filesystem for NspireFs {
 		_owner: Owner,
 		reply: ReplyEntry,
 	) {
-		caller::set(req.pid());
-		match self.core.mkdir(parent.0, name) {
-			Ok(attr) => reply.entry(&self.core.ttl, &attr, Generation(0)),
+		let (core, name) = (Arc::clone(&self.core), name.to_owned());
+		detached(req.pid(), move || match core.mkdir(parent.0, &name) {
+			Ok(attr) => reply.entry(&core.ttl, &attr, Generation(0)),
 			Err(e) => reply.error(e),
-		}
+		});
 	}
 
 	fn unlink(&self, req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
-		caller::set(req.pid());
-		empty(reply, self.core.unlink(parent.0, name));
+		let (core, name) = (Arc::clone(&self.core), name.to_owned());
+		detached(req.pid(), move || empty(reply, core.unlink(parent.0, &name)));
 	}
 
 	fn rmdir(&self, req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
-		caller::set(req.pid());
-		empty(reply, self.core.rmdir(parent.0, name));
+		let (core, name) = (Arc::clone(&self.core), name.to_owned());
+		detached(req.pid(), move || empty(reply, core.rmdir(parent.0, &name)));
 	}
 
 	fn symlink(
@@ -176,23 +199,26 @@ impl Filesystem for NspireFs {
 		_owner: Option<Owner>,
 		reply: ReplyEmpty,
 	) {
-		caller::set(req.pid());
 		if !(flags - RenameFlags::RENAME_NOREPLACE).is_empty() {
 			// RENAME_EXCHANGE and RENAME_WHITEOUT have no equivalent on the calculator.
 			return reply.error(Errno::EINVAL);
 		}
 		let noreplace = flags.contains(RenameFlags::RENAME_NOREPLACE);
-		empty(reply, self.core.rename(parent.0, name, newparent.0, newname, noreplace));
+		let (core, name, newname) = (Arc::clone(&self.core), name.to_owned(), newname.to_owned());
+		detached(req.pid(), move || {
+			empty(reply, core.rename(parent.0, &name, newparent.0, &newname, noreplace));
+		});
 	}
 
 	fn link(&self, _req: &Request, _ino: INodeNo, _newparent: INodeNo, _newname: &OsStr, reply: ReplyEntry) {
 		reply.error(Errno::EPERM);
 	}
 
+	/// Never waits for the calculator, as `readdir`, `releasedir` and the callbacks below `statfs`.
 	fn open(&self, req: &Request, ino: INodeNo, flags: OpenFlags, _kill_suid_gid: bool, reply: ReplyOpen) {
 		match self.core.open(ino.0, flags.acc_mode() != OpenAccMode::O_RDONLY) {
 			Ok(fh) => {
-				self.opened(req, fh);
+				opened(&self.openers, tgid(req.pid()), fh);
 				reply.opened(FileHandle(fh), FopenFlags::empty());
 			}
 			Err(e) => reply.error(e),
@@ -210,11 +236,11 @@ impl Filesystem for NspireFs {
 		_lock_owner: Option<LockOwner>,
 		reply: ReplyData,
 	) {
-		caller::set(req.pid());
-		match self.core.read(fh.0, offset, size) {
+		let core = Arc::clone(&self.core);
+		detached(req.pid(), move || match core.read(fh.0, offset, size) {
 			Ok(data) => reply.data(&data),
 			Err(e) => reply.error(e),
-		}
+		});
 	}
 
 	fn write(
@@ -229,15 +255,14 @@ impl Filesystem for NspireFs {
 		_lock_owner: Option<LockOwner>,
 		reply: ReplyWrite,
 	) {
-		caller::set(req.pid());
-		match self.core.write(fh.0, offset, data) {
+		let (core, data) = (Arc::clone(&self.core), data.to_vec());
+		detached(req.pid(), move || match core.write(fh.0, offset, &data) {
 			Ok(n) => reply.written(n),
 			Err(e) => reply.error(e),
-		}
+		});
 	}
 
 	fn flush(&self, req: &Request, _ino: INodeNo, fh: FileHandle, _lock_owner: LockOwner, reply: ReplyEmpty) {
-		caller::set(req.pid());
 		let opener = self
 			.openers
 			.lock()
@@ -248,7 +273,8 @@ impl Filesystem for NspireFs {
 			// Another process closing its copy: the opener's close (or the release) uploads.
 			return reply.ok();
 		}
-		empty(reply, self.core.flush(fh.0));
+		let core = Arc::clone(&self.core);
+		detached(req.pid(), move || empty(reply, core.flush(fh.0)));
 	}
 
 	fn release(
@@ -261,27 +287,29 @@ impl Filesystem for NspireFs {
 		_flush: bool,
 		reply: ReplyEmpty,
 	) {
-		// A release saves changes nobody else will: never stopped for its sender.
-		caller::set(0);
 		self.openers
 			.lock()
 			.unwrap_or_else(PoisonError::into_inner)
 			.remove(&fh.0);
-		self.core.release(fh.0);
-		reply.ok();
+		let core = Arc::clone(&self.core);
+		// A release saves changes nobody else will: never stopped for its sender (pid 0).
+		detached(0, move || {
+			core.release(fh.0);
+			reply.ok();
+		});
 	}
 
 	fn fsync(&self, req: &Request, _ino: INodeNo, fh: FileHandle, _datasync: bool, reply: ReplyEmpty) {
-		caller::set(req.pid());
-		empty(reply, self.core.fsync(fh.0));
+		let core = Arc::clone(&self.core);
+		detached(req.pid(), move || empty(reply, core.fsync(fh.0)));
 	}
 
 	fn opendir(&self, req: &Request, ino: INodeNo, _flags: OpenFlags, reply: ReplyOpen) {
-		caller::set(req.pid());
-		match self.core.opendir(ino.0) {
+		let core = Arc::clone(&self.core);
+		detached(req.pid(), move || match core.opendir(ino.0) {
 			Ok(fh) => reply.opened(FileHandle(fh), FopenFlags::empty()),
 			Err(e) => reply.error(e),
-		}
+		});
 	}
 
 	fn readdir(&self, _req: &Request, _ino: INodeNo, fh: FileHandle, offset: u64, mut reply: ReplyDirectory) {
@@ -303,11 +331,11 @@ impl Filesystem for NspireFs {
 	}
 
 	fn statfs(&self, req: &Request, _ino: INodeNo, reply: ReplyStatfs) {
-		caller::set(req.pid());
-		match self.core.statfs() {
+		let core = Arc::clone(&self.core);
+		detached(req.pid(), move || match core.statfs() {
 			Ok(s) => reply.statfs(s.blocks, s.free, s.free, 0, 0, BLOCK, NAME_LEN, BLOCK),
 			Err(e) => reply.error(e),
-		}
+		});
 	}
 
 	fn create(
@@ -322,21 +350,20 @@ impl Filesystem for NspireFs {
 		_owner: Owner,
 		reply: ReplyCreate,
 	) {
-		caller::set(req.pid());
 		let (excl, trunc) = (flags & libc::O_EXCL != 0, flags & libc::O_TRUNC != 0);
-		match self.core.create(parent.0, name, excl, trunc) {
+		let (core, name, openers, opener) = (
+			Arc::clone(&self.core),
+			name.to_owned(),
+			Arc::clone(&self.openers),
+			tgid(req.pid()),
+		);
+		detached(req.pid(), move || match core.create(parent.0, &name, excl, trunc) {
 			Ok((attr, fh)) => {
-				self.opened(req, fh);
-				reply.created(
-					&self.core.ttl,
-					&attr,
-					Generation(0),
-					FileHandle(fh),
-					FopenFlags::empty(),
-				);
+				opened(&openers, opener, fh);
+				reply.created(&core.ttl, &attr, Generation(0), FileHandle(fh), FopenFlags::empty());
 			}
 			Err(e) => reply.error(e),
-		}
+		});
 	}
 
 	// Extended attributes do not exist on the calculator. ENOSYS makes the kernel stop asking (and report

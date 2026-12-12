@@ -115,9 +115,10 @@
 //! that needs it (cached listings still answer until they expire) and the mount stays until its owner unmounts
 //! it.
 //!
-//! **Concurrency.** Requests are served by four threads. Those that need the calculator wait for its mutex,
-//! which other users of the [`SharedCalculator`] share; cached lookups and attributes and reads and writes of
-//! files already in memory do not wait for a transfer.
+//! **Concurrency.** Four threads take requests from the kernel. Each request that may need the calculator runs on
+//! a thread of its own and waits there for the calculator's mutex, which other users of the [`SharedCalculator`]
+//! share; cached lookups, attributes and listings, and reads and writes of files already in memory never wait
+//! for a transfer, also while slow requests wait.
 //!
 //! **Mount.** The mount is of type `fuse.nspire`, its source is [`MountOptions::fs_name`], and it is mounted
 //! with `default_permissions,noexec,nosuid,nodev,noatime`, plus `ro` for a read-only mount. Only the mounting
@@ -328,7 +329,7 @@ pub fn mount(calc: SharedCalculator, mountpoint: &Path, opts: MountOptions) -> i
 	));
 	let fs = || fuse::NspireFs {
 		core: Arc::clone(&core),
-		openers: Mutex::default(),
+		openers: Arc::default(),
 	};
 	let mut config = Config::default();
 	config.n_threads = Some(THREADS);

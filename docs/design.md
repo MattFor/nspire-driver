@@ -159,6 +159,9 @@ never hold up other work. What can wait how long:
   also answers EINTR once that process has ended: a read-ahead carries the pid of the reader that started it,
   and that reader waits for the page killably, so Ctrl+C ends it while its read would hold the calculator and
   the page for TI's 62 s.
+- The mount's four FUSE threads never wait for the calculator: each request that may wait runs on a thread of
+  its own. Four slow reads or saves (a file manager reads the start of each file to guess its type) thus never
+  hold up a listing, lookup, `getattr` or `statfs` that the cache answers.
 - The CLI says `still waiting for the calculator (Ctrl+C stops)` once a wait passes 5 s. Ctrl+C ends the
   program; `get` writes no local file before the whole document has arrived.
 

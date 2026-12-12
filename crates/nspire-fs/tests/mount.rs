@@ -968,3 +968,69 @@ fn a_file_grown_elsewhere_is_read_whole() {
 	env.sim.add_file("/a.tns", &data(30_000)).unwrap();
 	assert_eq!(fs::read(env.p("a.tns")).unwrap(), data(30_000));
 }
+
+/// Wait up to `limit` for `child` to end; `None` when it still runs.
+fn ended_within(child: &mut std::process::Child, limit: Duration) -> Option<Duration> {
+	let t = Instant::now();
+	while t.elapsed() < limit {
+		if child.try_wait().expect("try_wait").is_some() {
+			return Some(t.elapsed());
+		}
+		thread::sleep(Duration::from_millis(10));
+	}
+	None
+}
+
+/// Four reads that wait for a slow calculator (as a file manager reads the start of each file to guess its type)
+/// must not freeze the mount: a listing the cache answers still comes at once. Each such request runs on a thread
+/// of its own; with the mount's four FUSE threads all waiting, `ls` waited up to a minute.
+#[test]
+fn slow_reads_never_hold_up_cached_listings() {
+	need_fuse!();
+	let o = MountOptions {
+		cache_ttl: Duration::from_secs(600),
+		..opts()
+	};
+	let env = Env::with("slow-reads", Model::NspireCx2TCas.profile(), o, |sim| {
+		for i in 0..4 {
+			sim.add_file(&format!("/d{i}.tns"), &data(1000 + i)).unwrap();
+		}
+	});
+	// Listed and cached now; the documents themselves are not.
+	assert_eq!(env.ok("ls", &[&"-l", &env.dir]).lines().count(), 5);
+	env.sim.hold();
+	let heads: Vec<_> = (0..4)
+		.map(|i| {
+			Command::new("head")
+				.arg("-c1")
+				.arg(env.p(&format!("d{i}.tns")))
+				.stdout(std::process::Stdio::piped())
+				.spawn()
+				.unwrap()
+		})
+		.collect();
+	assert!(
+		eventually(|| env.calc.try_lock().is_err()),
+		"no read reached the calculator"
+	);
+	// The other three reads wait for the calculator meanwhile.
+	thread::sleep(Duration::from_millis(300));
+	let mut ls = Command::new("ls")
+		.arg("-l")
+		.arg(&env.dir)
+		.stdout(std::process::Stdio::null())
+		.spawn()
+		.unwrap();
+	let listed = ended_within(&mut ls, Duration::from_secs(5));
+	env.sim.release();
+	assert!(ls.wait().unwrap().success());
+	for (i, h) in heads.into_iter().enumerate() {
+		let out = h.wait_with_output().unwrap();
+		assert!(out.status.success(), "head d{i}.tns");
+		assert_eq!(out.stdout, data(1000 + i)[..1], "d{i}.tns");
+	}
+	assert!(
+		listed.is_some_and(|t| t < Duration::from_secs(2)),
+		"ls behind four slow reads took {listed:?}"
+	);
+}
