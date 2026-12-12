@@ -599,10 +599,10 @@ fn failed_upload_is_reported_and_kept_visible() {
 
 	// A one-off failure, then the retry at the next close works.
 	fake.st().free = 1 << 20;
-	fake.fail("write", Error::Busy("wine".into()));
+	fake.fail("write", Error::Protocol("glitch".into()));
 	let (_, fh) = core.create(ROOT, os("c.tns"), false, true).unwrap();
 	core.write(fh, 0, b"c").unwrap();
-	assert_eq!(core.flush(fh), Err(Errno::EBUSY));
+	assert_eq!(core.flush(fh), Err(Errno::EIO));
 	core.flush(fh).unwrap();
 	core.release(fh);
 	assert_eq!(fake.file("/c.tns").unwrap(), b"c");
@@ -1409,7 +1409,12 @@ fn a_busy_calculator_answers_from_the_last_listing() {
 	let held = core.calc.lock().unwrap();
 	let t = Instant::now();
 	assert_eq!(core.lookup(ROOT, os("a.tns")).unwrap().size, 3);
-	core.statfs().unwrap();
+	// Only the first request waits: the rest answer from the cache at once for a while.
+	for _ in 0..5 {
+		core.lookup(ROOT, os("a.tns")).unwrap();
+		core.statfs().unwrap();
+	}
+	assert!(t.elapsed() < Duration::from_millis(350), "{:?}", t.elapsed());
 	assert_eq!(core.lookup(d, os("f.tns")).unwrap_err(), Errno::EBUSY, "never listed");
 	assert!(t.elapsed() < Duration::from_secs(2));
 	drop(held);
@@ -1466,13 +1471,26 @@ fn a_request_ends_when_its_sender_is_told_to_stop() {
 }
 
 #[test]
-fn a_release_waits_out_a_busy_calculator() {
+fn a_save_waits_out_a_busy_calculator() {
 	let fake = Fake::new();
 	let core = fake.core(LONG, false);
+	let busy = |n| {
+		for _ in 0..n {
+			fake.fail("write /n.tns", Error::Busy("another client".into()));
+		}
+	};
+	// A close waits a little while the calculator is busy.
 	let (_, fh) = core.create(ROOT, os("n.tns"), true, false).unwrap();
-	core.write(fh, 0, b"new").unwrap();
-	fake.fail("write /n.tns", Error::Busy("another client".into()));
-	fake.fail("write /n.tns", Error::Busy("another client".into()));
+	core.write(fh, 0, b"one").unwrap();
+	busy(3);
+	core.flush(fh).unwrap();
 	core.release(fh);
-	assert_eq!(fake.file("/n.tns").unwrap(), b"new");
+	assert_eq!(fake.file("/n.tns").unwrap(), b"one");
+	// Longer, and the close reports it; the release saves the document later.
+	let fh = core.open(ino(&core, "/n.tns").unwrap(), true).unwrap();
+	core.write(fh, 0, b"two").unwrap();
+	busy(40);
+	assert_eq!(core.flush(fh).unwrap_err(), Errno::EBUSY);
+	core.release(fh);
+	assert_eq!(fake.file("/n.tns").unwrap(), b"two");
 }

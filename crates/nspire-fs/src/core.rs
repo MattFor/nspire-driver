@@ -44,10 +44,14 @@ const META_WAIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 2
 const WAIT: Duration = Duration::from_secs(30);
 /// How long a listing or `statfs` waits on a silent calculator (`ETIMEDOUT`); TI's long waits are for transfers.
 const META_SILENCE: Duration = Duration::from_secs(10);
-/// How long a release waits for another request on the calculator: it may hold the only copy of the changes.
+/// How long a listing or `statfs` answers from the cache without asking, after the calculator was busy or silent.
+const BACK_OFF: Duration = Duration::from_secs(30);
+/// How long a closing writer (flush, fsync) waits while the calculator is busy; the release then tries again.
+const SAVE_WAIT: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 30_000 });
+/// How long a release waits while the calculator is busy: it may hold the only copy of the changes.
 const RELEASE_WAIT: Duration = Duration::from_secs(600);
-/// How often a release tries again while the calculator is busy.
-const RELEASE_RETRY: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1000 });
+/// How often a save tries again while the calculator is busy.
+const BUSY_RETRY: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1000 });
 /// How often a waiting request looks at the calculator's lock and at its sender.
 const WAIT_POLL: Duration = Duration::from_millis(10);
 
@@ -190,6 +194,8 @@ struct State {
 	next_ino: u64,
 	next_fh: u64,
 	statfs: Option<(Instant, Statfs)>,
+	/// Until then listings and `statfs` answer from the cache without asking: the calculator was busy or silent.
+	back_off: Option<Instant>,
 }
 
 impl State {
@@ -210,6 +216,10 @@ impl State {
 			.get(&dir)
 			.and_then(|n| n.listed)
 			.is_some_and(|t| t.elapsed() < ttl)
+	}
+
+	fn backing_off(&self) -> bool {
+		self.back_off.is_some_and(|t| Instant::now() < t)
 	}
 
 	fn stale(&mut self, dir: u64) {
@@ -646,15 +656,23 @@ impl Core {
 	fn with_listed<R>(&self, dir: u64, f: impl FnOnce(&mut State) -> Result<R, Errno>) -> Result<R, Errno> {
 		{
 			let mut st = self.state();
-			if st.fresh(dir, self.ttl) {
+			let known = st.node(dir).is_ok_and(|n| n.known);
+			if st.fresh(dir, self.ttl) || (known && st.backing_off()) {
 				return f(&mut st);
 			}
 		}
 		match self.dev_meta().and_then(|mut dev| self.listed(&mut dev, dir)) {
-			Err(Errno::EBUSY | Errno::ETIMEDOUT) if self.state().node(dir).is_ok_and(|n| n.known) => {
+			Err(e @ (Errno::EBUSY | Errno::ETIMEDOUT)) => {
+				let mut st = self.state();
+				st.back_off = Some(Instant::now() + BACK_OFF);
+				if !st.node(dir).is_ok_and(|n| n.known) {
+					return Err(e);
+				}
 				debug!("the calculator is busy; answering from the last listing");
 			}
-			r => r?,
+			// It answers again.
+			Ok(()) => self.state().back_off = None,
+			Err(e) => return Err(e),
 		}
 		f(&mut self.state())
 	}
@@ -715,9 +733,9 @@ impl Core {
 			}
 			Err(e) => {
 				let e = failed("write", &path, e);
-				// A writer told to stop leaves the upload to the release.
+				// A writer told to stop, or kept waiting too long, leaves the upload to the release.
 				if let Ok(n) = st.node_mut(ino) {
-					n.failed = n.version == version && e != Errno::EINTR;
+					n.failed = n.version == version && !matches!(e, Errno::EINTR | Errno::EBUSY);
 				}
 				st.stale(parent);
 				Err(e)
@@ -961,12 +979,28 @@ impl Core {
 			}
 			h.ino
 		};
-		self.upload(&mut self.dev()?, ino)
+		self.save(ino, SAVE_WAIT)
+	}
+
+	/// Upload `ino`, trying again for up to `wait` while the calculator is busy (another program, or another
+	/// client of the daemon, which answers Busy after a few seconds), unless the sender is told to stop.
+	fn save(&self, ino: u64, wait: Duration) -> Result<(), Errno> {
+		let until = Instant::now() + wait;
+		loop {
+			let left = until.saturating_duration_since(Instant::now());
+			match self
+				.dev_within(left, None)
+				.and_then(|mut dev| self.upload(&mut dev, ino))
+			{
+				Err(Errno::EBUSY) if !left.is_zero() && !caller::stopping() => std::thread::sleep(BUSY_RETRY),
+				r => return r,
+			}
+		}
 	}
 
 	pub(crate) fn fsync(&self, fh: u64) -> Result<(), Errno> {
 		let ino = self.state().handle(fh)?.ino;
-		self.upload(&mut self.dev()?, ino)
+		self.save(ino, SAVE_WAIT)
 	}
 
 	/// The last close of a handle. Changes not uploaded by a flush (writes through `mmap`) are uploaded here;
@@ -984,23 +1018,11 @@ impl Core {
 			}
 			h.ino
 		};
-		// Nobody waits for a release, and it may hold the only copy of the changes: wait while the calculator is
-		// busy (also with another client of the daemon, which answers Busy after a few seconds).
-		let until = Instant::now() + RELEASE_WAIT;
-		loop {
-			match self
-				.dev_within(RELEASE_WAIT, None)
-				.and_then(|mut dev| self.upload(&mut dev, ino))
-			{
-				Err(Errno::EBUSY) if Instant::now() < until => {
-					std::thread::sleep(RELEASE_RETRY);
-					continue;
-				}
-				Err(Errno::EBUSY) => error!("changes not saved: the calculator stayed busy"),
-				Err(e) => debug!("upload at release failed: {e:?}"),
-				Ok(()) => {}
-			}
-			break;
+		// Nobody waits for a release, and it may hold the only copy of the changes: wait long while it is busy.
+		match self.save(ino, RELEASE_WAIT) {
+			Err(Errno::EBUSY) => error!("changes not saved: the calculator stayed busy"),
+			Err(e) => debug!("upload at release failed: {e:?}"),
+			Ok(()) => {}
 		}
 		self.state().close(ino, true);
 	}
@@ -1419,9 +1441,12 @@ impl Core {
 
 	/// Free space, at most a cache period old; older while the calculator is busy or silent.
 	pub(crate) fn statfs(&self) -> Result<Statfs, Errno> {
-		let last = self.state().statfs;
+		let (last, backing_off) = {
+			let st = self.state();
+			(st.statfs, st.backing_off())
+		};
 		if let Some((at, s)) = last
-			&& at.elapsed() < self.ttl
+			&& (at.elapsed() < self.ttl || backing_off)
 		{
 			return Ok(s);
 		}
@@ -1429,7 +1454,10 @@ impl Core {
 			.dev_meta()
 			.and_then(|mut dev| dev.info().map_err(|e| failed("device info", "", e)));
 		let info = match (info, last) {
-			(Err(Errno::EBUSY | Errno::ETIMEDOUT), Some((_, s))) => return Ok(s),
+			(Err(e @ (Errno::EBUSY | Errno::ETIMEDOUT)), last) => {
+				self.state().back_off = Some(Instant::now() + BACK_OFF);
+				return last.map(|(_, s)| s).ok_or(e);
+			}
 			(r, _) => r?,
 		};
 		let s = Statfs {
