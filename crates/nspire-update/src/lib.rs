@@ -26,9 +26,7 @@
 //! ```
 
 mod image;
-// Test fixtures for this workspace and its dependants, not a stable API.
 #[cfg(feature = "test-server")]
-#[doc(hidden)]
 pub mod test_server;
 
 use std::fs::{self, File, OpenOptions};
@@ -39,7 +37,6 @@ use std::time::Duration;
 use nspire_link::{DeviceInfo, Progress, Version, model};
 
 #[cfg(feature = "test-server")]
-#[doc(hidden)]
 pub use image::fake;
 pub use image::{ImageInfo, image_info, parse_version};
 

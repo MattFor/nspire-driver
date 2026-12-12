@@ -23,6 +23,7 @@ pub const METHOD_STORED: u16 = 0;
 
 /// The ZIP fields of an entry that carry no content: copied verbatim on a rewrite (spec sections 2.2, 2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ZipAttributes {
 	/// "Version needed to extract".
 	pub version_needed: u16,

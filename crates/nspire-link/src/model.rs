@@ -35,6 +35,7 @@ pub enum UsbKind {
 
 /// One TI USB product ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct UsbProduct {
 	/// USB product ID (vendor [`VENDOR_ID`]).
 	pub pid: u16,
@@ -158,6 +159,7 @@ impl Screen {
 
 /// One handheld model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Model {
 	/// Marketing name.
 	pub name: &'static str,

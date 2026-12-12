@@ -116,6 +116,7 @@ pub enum Login {
 
 /// OS-version-dependent behaviour. [`Profile::with_os`] derives it; tests may override single fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Quirks {
 	/// LOGIN behaviour after the classic address assignment.
 	pub login: Login,
@@ -152,6 +153,7 @@ impl Quirks {
 /// Everything the simulator needs to impersonate one handheld. Build with [`Model::profile`] and adjust the
 /// public fields or use the `with_*` helpers.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Profile {
 	/// The model.
 	pub model: Model,

@@ -45,6 +45,7 @@ use status::*;
 
 /// One file or folder as the handheld reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Entry {
 	/// Name without a path.
 	pub name: String,

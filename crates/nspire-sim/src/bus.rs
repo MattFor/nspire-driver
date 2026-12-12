@@ -17,6 +17,7 @@ pub struct DeviceId(pub u32);
 
 /// What the host's USB enumeration would report about a device.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct UsbDevice {
 	/// Bus handle.
 	pub id: DeviceId,

@@ -18,6 +18,7 @@ use crate::services::Session;
 
 /// One bulk transfer seen on the simulated pipe.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct FrameRecord {
 	/// Simulated time of the transfer.
 	pub at: Duration,
