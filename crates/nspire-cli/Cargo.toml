@@ -43,6 +43,8 @@ serde_json = "1"
 [dev-dependencies]
 assert_cmd = "2"
 nspire-sim = { path = "../nspire-sim" }
+# The real daemon over simulated USB, for what only it does (ending a request whose client left).
+nspired = { path = "../nspired", features = ["sim"] }
 # A stand-in for TI's update feed for the os-update tests.
 nspire-update = { path = "../nspire-update", features = ["test-server"] }
 predicates = "3"

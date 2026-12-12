@@ -1,6 +1,7 @@
 //! The daemon path: when `nspired` listens on `$XDG_RUNTIME_DIR/nspired/nspired.sock`, the CLI lists and reaches
 //! calculators through it. A stand-in daemon in this process speaks the socket protocol (`nspired::proto`) and
 //! forwards each request to a simulated calculator, so the CLI's side of the protocol is exercised end to end.
+//! What only the daemon does (ending a request whose client left) runs against the real one over simulated USB.
 //! Needs no cargo feature: the binary runs its normal daemon client.
 
 #![allow(dead_code)]
@@ -284,4 +285,88 @@ fn the_only_usable_calculator_needs_no_device_option() {
 		.assert()
 		.success()
 		.stdout(contains("notes.tns"));
+}
+
+/// Ctrl+C on a command that waits for a silent calculator ends it at once, and the real daemon ends its request
+/// with it: the next command gets the calculator. It would get Busy after the 1 s queue wait if the first request
+/// still ran, since the calculator answers nothing until 1.5 s.
+#[test]
+fn ctrl_c_frees_the_calculator_for_the_next_command() {
+	use std::os::unix::process::ExitStatusExt;
+	use std::time::Instant;
+
+	use nspired::daemon::{Config, Daemon, LogNotifier, SimUsb};
+
+	let dir = tempfile::tempdir().expect("temporary folder");
+	std::fs::set_permissions(dir.path(), std::os::unix::fs::PermissionsExt::from_mode(0o700)).expect("chmod");
+	let mut config = Config::new(dir.path().to_owned());
+	config.queue_wait = Duration::from_secs(1);
+	let usb = SimUsb::new();
+	let daemon = Daemon::start(config, Arc::new(usb.clone()), None, Arc::new(LogNotifier)).expect("daemon");
+	// Otherwise the CLI skips this daemon and falls back to whatever calculator is plugged in.
+	for d in [dir.path(), daemon.socket().parent().expect("the socket's folder")] {
+		nspired::check_private_dir(d).expect("a runtime folder the CLI accepts");
+	}
+	let sim = SimCalculator::new(Model::NspireCx2TCas.profile());
+	sim.add_file("/x/b.tns", b"B").expect("added");
+	usb.bus.attach(&sim);
+	assert!(
+		daemon.wait_until(Duration::from_secs(20), |d| d
+			.iter()
+			.any(|d| d.state == DeviceState::Ready)),
+		"{:?}",
+		daemon.devices()
+	);
+	let nspire = |args: &[&str]| {
+		let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_nspire"));
+		for v in ["NSPIRE_SIM", "NSPIRE_SIM_FAULTS", "NSPIRE_SIM_LOG", "NSPIRE_DEVICE"] {
+			c.env_remove(v);
+		}
+		c.env("XDG_RUNTIME_DIR", dir.path()).env("NO_COLOR", "1").args(args);
+		c
+	};
+
+	sim.clear_frames();
+	sim.hold();
+	let mut first = nspire(&["ls", "/"])
+		.stdout(std::process::Stdio::null())
+		.stderr(std::process::Stdio::null())
+		.spawn()
+		.expect("nspire starts");
+	let t = Instant::now();
+	while sim.frames().is_empty() {
+		assert!(
+			t.elapsed() < Duration::from_secs(10),
+			"the request never reached the calculator"
+		);
+		std::thread::sleep(Duration::from_millis(5));
+	}
+	let ok = std::process::Command::new("kill")
+		.args(["-INT", &first.id().to_string()])
+		.status()
+		.is_ok_and(|s| s.success());
+	assert!(ok, "kill -INT");
+	let t = Instant::now();
+	let status = loop {
+		if let Some(s) = first.try_wait().expect("wait") {
+			break s;
+		}
+		assert!(t.elapsed() < Duration::from_secs(2), "Ctrl+C did not end nspire");
+		std::thread::sleep(Duration::from_millis(10));
+	};
+	assert_eq!(status.signal(), Some(2), "{status:?}");
+
+	let t = Instant::now();
+	let mut ls = nspire(&["ls", "/x"]);
+	let next = std::thread::spawn(move || ls.output().expect("nspire runs"));
+	std::thread::sleep(Duration::from_millis(1500));
+	sim.release();
+	let out = next.join().expect("joined");
+	assert!(
+		out.status.success() && String::from_utf8_lossy(&out.stdout).contains("b.tns"),
+		"{}",
+		String::from_utf8_lossy(&out.stderr)
+	);
+	assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+	daemon.shutdown();
 }
