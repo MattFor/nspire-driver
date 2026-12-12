@@ -937,10 +937,16 @@ fn a_stop_signal_ends_a_program_waiting_in_the_mount() {
 		};
 		assert_eq!(status.signal(), Some(n), "{sig}");
 		assert!(t.elapsed() < Duration::from_secs(2), "{sig}: {:?}", t.elapsed());
-		assert!(
-			eventually(|| env.calc.try_lock().is_ok()),
-			"{sig}: the read still holds the calculator"
-		);
+		// Within 15 s, not TI's 62 s: a desktop's gvfsd-trash may look into the mount meanwhile, and its lookup
+		// gives a silent calculator 10 s.
+		let t = Instant::now();
+		while env.calc.try_lock().is_err() {
+			assert!(
+				t.elapsed() < Duration::from_secs(15),
+				"{sig}: the read still holds the calculator"
+			);
+			thread::sleep(Duration::from_millis(20));
+		}
 		env.sim.release();
 	}
 	assert_eq!(fs::read(env.p("a.tns")).unwrap(), data(1000));

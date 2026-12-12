@@ -105,9 +105,10 @@
 //!
 //! **Errors.** Calculator errors map to errno values: not found `ENOENT`, exists `EEXIST`, not empty
 //! `ENOTEMPTY`, is a folder `EISDIR`, not a folder `ENOTDIR`, invalid path `EINVAL`, storage full `ENOSPC`,
-//! refused `EPERM`, unsupported `ENOTSUP`, busy `EBUSY`, protocol errors and transport failures `EIO`. A
-//! calculator that is unplugged answers `EIO` to every operation that needs it (cached listings still answer
-//! until they expire) and the mount stays until its owner unmounts it.
+//! refused `EPERM`, unsupported `ENOTSUP`, busy `EBUSY`, a calculator that stops answering `ETIMEDOUT`, protocol
+//! errors and other transport failures `EIO`. A calculator that is unplugged answers `EIO` to every operation
+//! that needs it (cached listings still answer until they expire) and the mount stays until its owner unmounts
+//! it.
 //!
 //! **Concurrency.** Requests are served by four threads. Those that need the calculator wait for its mutex,
 //! which other users of the [`SharedCalculator`] share; cached lookups and attributes and reads and writes of

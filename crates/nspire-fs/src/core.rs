@@ -490,6 +490,8 @@ pub(crate) fn errno(e: &Error) -> Errno {
 		Error::Refused(_) | Error::NotAllowed(_) => Errno::EPERM,
 		Error::Unsupported(_) => Errno::ENOTSUP,
 		Error::Busy(_) | Error::Transport(TransportError::Busy(_)) => Errno::EBUSY,
+		// As a stop for silence: the link's own wait (a reset's handshake) can end first.
+		Error::Transport(TransportError::Timeout) => Errno::ETIMEDOUT,
 		Error::Protocol(_) | Error::Transport(_) => Errno::EIO,
 	}
 }

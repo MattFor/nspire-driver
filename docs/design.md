@@ -104,7 +104,8 @@ fs_name, cache_ttl, show_in_file_managers }`, and `Mount` unmounts on drop or wi
   whole-file writes); only a `flush` from the process that opened the handle uploads, never one from a child
   closing an inherited copy at exec; `truncate`, `rename`, `mkdir`, `rmdir`, `unlink` map directly; errors map to errno
   (`NotFound`→ENOENT, `AlreadyExists`→EEXIST, `NotEmpty`→ENOTEMPTY, `InvalidPath`→EINVAL, `StorageFull`→ENOSPC,
-  `Refused` and `NotAllowed`→EPERM, `Unsupported`→ENOTSUP, `Busy`→EBUSY, transport loss→EIO).
+  `Refused` and `NotAllowed`→EPERM, `Unsupported`→ENOTSUP, `Busy`→EBUSY, a transport timeout→ETIMEDOUT, transport
+  loss→EIO).
 - `statfs` from device info. Read-only operations never modify the calculator.
 
 ## CLI (`nspire`)

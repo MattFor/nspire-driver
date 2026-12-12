@@ -1167,7 +1167,7 @@ fn error_mapping() {
 		(Error::Transport(T::Busy(String::new())), Errno::EBUSY),
 		(Error::Protocol(String::new()), Errno::EIO),
 		(Error::Transport(T::Disconnected), Errno::EIO),
-		(Error::Transport(T::Timeout), Errno::EIO),
+		(Error::Transport(T::Timeout), Errno::ETIMEDOUT),
 		(Error::Transport(T::Io(String::new())), Errno::EIO),
 		(Error::Transport(T::PermissionDenied(String::new())), Errno::EIO),
 	] {
@@ -1440,6 +1440,22 @@ fn a_silent_calculator_fails_only_the_listing() {
 	assert_eq!(core.read(fh, 0, 3).unwrap(), b"abc");
 	core.release(fh);
 	assert!(fake.st().cancel.is_none(), "the check ends with its request");
+}
+
+/// A wait of the link itself that ends a listing backs off as silence does: one wait, not one per lookup.
+#[test]
+fn a_link_timeout_answers_from_the_last_listing() {
+	let fake = Fake::new();
+	fake.put("/a.tns", b"abc");
+	let core = fake.core(Duration::ZERO, false);
+	ino(&core, "/a.tns").unwrap();
+	fake.fail("list", Error::Transport(TransportError::Timeout));
+	let lists = || fake.calls().iter().filter(|c| c.starts_with("list")).count();
+	let before = lists();
+	for _ in 0..3 {
+		assert_eq!(core.lookup(ROOT, os("a.tns")).unwrap().size, 3);
+	}
+	assert_eq!(lists(), before + 1);
 }
 
 #[test]
