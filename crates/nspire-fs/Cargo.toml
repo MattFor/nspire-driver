@@ -13,9 +13,9 @@ keywords = ["ti-nspire", "fuse", "filesystem", "calculator", "usb"]
 categories = ["filesystem", "hardware-support"]
 
 [dependencies]
-# Pinned: every 0.x minor release of fuser changes the Filesystem trait. 0.18.0 (2026-07-22) mounts through
+# Pinned: every 0.x minor release of fuser changes the Filesystem trait. 0.19.0 (2026-11-20) mounts through
 # fusermount3 without linking libfuse.
-fuser = { version = "=0.18.0", default-features = false }
+fuser = { version = "=0.19.0", default-features = false }
 libc = "0.2"
 log = "0.4.35"
 nspire-link = { path = "../nspire-link", version = "0.1.0", default-features = false }

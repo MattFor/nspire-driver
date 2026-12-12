@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use fuser::{
-	Errno, FileHandle, Filesystem, FopenFlags, Generation, INodeNo, LockOwner, OpenAccMode, OpenFlags, RenameFlags,
-	ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyWrite,
-	ReplyXattr, Request, TimeOrNow, WriteFlags,
+	Errno, FileHandle, Filesystem, FopenFlags, Generation, INodeNo, LockOwner, OpenAccMode, OpenFlags, Owner,
+	RenameFlags, ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs,
+	ReplyWrite, ReplyXattr, Request, TimeOrNow, WriteFlags,
 };
 
 use crate::core::{BLOCK, Core};
@@ -82,6 +82,7 @@ impl Filesystem for NspireFs {
 		_chgtime: Option<SystemTime>,
 		_bkuptime: Option<SystemTime>,
 		_flags: Option<fuser::BsdFileFlags>,
+		_kill_suid_gid: bool,
 		reply: ReplyAttr,
 	) {
 		match self.core.setattr(ino.0, size) {
@@ -98,6 +99,7 @@ impl Filesystem for NspireFs {
 		mode: u32,
 		_umask: u32,
 		_rdev: u32,
+		_owner: Owner,
 		reply: ReplyEntry,
 	) {
 		match self.core.mknod(parent.0, name, mode & libc::S_IFMT == libc::S_IFREG) {
@@ -106,7 +108,16 @@ impl Filesystem for NspireFs {
 		}
 	}
 
-	fn mkdir(&self, _req: &Request, parent: INodeNo, name: &OsStr, _mode: u32, _umask: u32, reply: ReplyEntry) {
+	fn mkdir(
+		&self,
+		_req: &Request,
+		parent: INodeNo,
+		name: &OsStr,
+		_mode: u32,
+		_umask: u32,
+		_owner: Owner,
+		reply: ReplyEntry,
+	) {
 		match self.core.mkdir(parent.0, name) {
 			Ok(attr) => reply.entry(&self.core.ttl, &attr, Generation(0)),
 			Err(e) => reply.error(e),
@@ -121,7 +132,15 @@ impl Filesystem for NspireFs {
 		empty(reply, self.core.rmdir(parent.0, name));
 	}
 
-	fn symlink(&self, _req: &Request, _parent: INodeNo, _name: &OsStr, _target: &Path, reply: ReplyEntry) {
+	fn symlink(
+		&self,
+		_req: &Request,
+		_parent: INodeNo,
+		_name: &OsStr,
+		_target: &Path,
+		_owner: Owner,
+		reply: ReplyEntry,
+	) {
 		reply.error(Errno::EPERM);
 	}
 
@@ -133,6 +152,7 @@ impl Filesystem for NspireFs {
 		newparent: INodeNo,
 		newname: &OsStr,
 		flags: RenameFlags,
+		_owner: Option<Owner>,
 		reply: ReplyEmpty,
 	) {
 		if !(flags - RenameFlags::RENAME_NOREPLACE).is_empty() {
@@ -147,7 +167,7 @@ impl Filesystem for NspireFs {
 		reply.error(Errno::EPERM);
 	}
 
-	fn open(&self, req: &Request, ino: INodeNo, flags: OpenFlags, reply: ReplyOpen) {
+	fn open(&self, req: &Request, ino: INodeNo, flags: OpenFlags, _kill_suid_gid: bool, reply: ReplyOpen) {
 		match self.core.open(ino.0, flags.acc_mode() != OpenAccMode::O_RDONLY) {
 			Ok(fh) => {
 				self.opened(req, fh);
@@ -268,6 +288,8 @@ impl Filesystem for NspireFs {
 		_mode: u32,
 		_umask: u32,
 		flags: i32,
+		_kill_suid_gid: bool,
+		_owner: Owner,
 		reply: ReplyCreate,
 	) {
 		let (excl, trunc) = (flags & libc::O_EXCL != 0, flags & libc::O_TRUNC != 0);
