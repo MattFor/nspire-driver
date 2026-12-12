@@ -45,6 +45,10 @@ pub enum Error {
 	/// The device is held by another user of the link (e.g. TI's software through the Wine bridge).
 	#[error("calculator is busy: {0}")]
 	Busy(String),
+	/// The calculator itself answered that it is busy (file status `0E`). Unlike [`Error::Busy`], the request
+	/// reached it: sending it again at once only repeats the transfer.
+	#[error("calculator is busy: {0}")]
+	CalculatorBusy(String),
 	/// The calculator answered something the protocol does not allow.
 	#[error("protocol error: {0}")]
 	Protocol(String),

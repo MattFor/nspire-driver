@@ -1167,6 +1167,7 @@ fn error_mapping() {
 		(Error::Refused(String::new()), Errno::EPERM),
 		(Error::Unsupported(String::new()), Errno::ENOTSUP),
 		(Error::Busy(String::new()), Errno::EBUSY),
+		(Error::CalculatorBusy(String::new()), Errno::EBUSY),
 		(Error::Transport(T::Busy(String::new())), Errno::EBUSY),
 		(Error::Protocol(String::new()), Errno::EIO),
 		(Error::Transport(T::Disconnected), Errno::EIO),
@@ -1595,4 +1596,40 @@ fn a_save_waits_out_a_busy_calculator() {
 	assert_eq!(core.flush(fh).unwrap_err(), Errno::EBUSY);
 	core.release(fh);
 	assert_eq!(fake.file("/n.tns").unwrap(), b"two");
+}
+
+/// The calculator's own busy status (`0E`) is a refusal like storage full: one try for the close, none at the
+/// release, and the changes go to the recovery folder. Only the daemon's `Busy` is waited out.
+#[test]
+fn a_handheld_busy_status_is_not_sent_again_and_again() {
+	let fake = Fake::new();
+	let dir = temp_folder("handheld-busy");
+	let core = fake.core_saving_to(LONG, false, dir.clone());
+	let (_, fh) = core.create(ROOT, os("n.tns"), true, false).unwrap();
+	core.write(fh, 0, b"one").unwrap();
+	for _ in 0..1000 {
+		// What `Device::write_file` returns for a PutFile answered `FF 0E`.
+		fake.fail(
+			"write /n.tns",
+			Error::CalculatorBusy("write /n.tns: the calculator is busy".into()),
+		);
+	}
+	fake.clear();
+	assert_eq!(core.flush(fh).unwrap_err(), Errno::EBUSY);
+	assert_eq!(
+		fake.count("write"),
+		1,
+		"PutFile tries for one close: {}",
+		fake.count("write")
+	);
+	core.release(fh);
+	assert_eq!(
+		fake.count("write"),
+		1,
+		"PutFile tries after the release: {}",
+		fake.count("write")
+	);
+	assert_eq!(std::fs::read(dir.join("n.tns")).unwrap(), b"one");
+	assert!(fake.file("/n.tns").is_none());
+	std::fs::remove_dir_all(&dir).unwrap();
 }

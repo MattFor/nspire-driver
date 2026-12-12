@@ -104,8 +104,9 @@ fs_name, cache_ttl, show_in_file_managers }`, and `Mount` unmounts on drop or wi
   whole-file writes); only a `flush` from the process that opened the handle uploads, never one from a child
   closing an inherited copy at exec; `truncate`, `rename`, `mkdir`, `rmdir`, `unlink` map directly; errors map to errno
   (`NotFound`→ENOENT, `AlreadyExists`→EEXIST, `NotEmpty`→ENOTEMPTY, `InvalidPath`→EINVAL, `StorageFull`→ENOSPC,
-  `Refused` and `NotAllowed`→EPERM, `Unsupported`→ENOTSUP, `Busy`→EBUSY, a transport timeout→ETIMEDOUT, transport
-  loss→EIO).
+  `Refused` and `NotAllowed`→EPERM, `Unsupported`→ENOTSUP, `Busy` and `CalculatorBusy`→EBUSY, a transport
+  timeout→ETIMEDOUT, transport loss→EIO). `Busy` is the daemon or another program; `CalculatorBusy` is the
+  handheld's own status `0E`.
 - `statfs` from device info. Read-only operations never modify the calculator.
 
 ## CLI (`nspire`)
@@ -152,7 +153,9 @@ never hold up other work. What can wait how long:
   the last listing, or fails alone with EBUSY or ETIMEDOUT, and for the next 30 s these requests answer from the
   last listing without asking. Reads and writes keep the long waits: they move the data. A close waits up to
   30 s while the calculator is busy; after that, or when its process is stopped, the release saves the file. A
-  release is never stopped and tries again for up to 10 minutes while the calculator is busy. Changes that a
+  release is never stopped and tries again for up to 10 minutes while the calculator is busy. These waits are for
+  `Busy` only: the handheld's own busy status (`0E`) fails the close at once, like storage full, and the release
+  does not send it again. Changes that a
   release could not save, or that are still unsaved when the mount ends, go to the recovery folder. fuser answers the
   kernel's `FUSE_INTERRUPT` with ENOSYS, so the mount checks itself whether the waiting process has SIGINT,
   SIGTERM, SIGHUP, SIGQUIT or SIGKILL pending and then answers EINTR (otherwise not even SIGKILL ends it). It

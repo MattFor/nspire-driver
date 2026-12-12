@@ -554,7 +554,7 @@ pub(crate) fn errno(e: &Error) -> Errno {
 		Error::StorageFull => Errno::ENOSPC,
 		Error::Refused(_) | Error::NotAllowed(_) => Errno::EPERM,
 		Error::Unsupported(_) => Errno::ENOTSUP,
-		Error::Busy(_) | Error::Transport(TransportError::Busy(_)) => Errno::EBUSY,
+		Error::Busy(_) | Error::CalculatorBusy(_) | Error::Transport(TransportError::Busy(_)) => Errno::EBUSY,
 		// As a stop for silence: the link's own wait (a reset's handshake) can end first.
 		Error::Transport(TransportError::Timeout) => Errno::ETIMEDOUT,
 		Error::Protocol(_) | Error::Transport(_) => Errno::EIO,
@@ -848,10 +848,12 @@ impl Core {
 				Ok(())
 			}
 			Err(e) => {
+				// The calculator's own busy answer is a refusal, as storage full is: `save` does not send it again.
+				let refused = matches!(e, Error::CalculatorBusy(_));
 				let e = failed("write", &path, e);
 				// A writer told to stop, or kept waiting too long, leaves the upload to the release.
 				if let Ok(n) = st.node_mut(ino) {
-					n.failed = n.version == version && !matches!(e, Errno::EINTR | Errno::EBUSY);
+					n.failed = n.version == version && (refused || !matches!(e, Errno::EINTR | Errno::EBUSY));
 				}
 				st.stale(parent);
 				Err(e)
@@ -1099,16 +1101,20 @@ impl Core {
 	}
 
 	/// Upload `ino`, trying again for up to `wait` while the calculator is busy (another program, or another
-	/// client of the daemon, which answers Busy after a few seconds), unless the sender is told to stop.
+	/// client of the daemon, which answers Busy after a few seconds), unless the sender is told to stop. The
+	/// calculator's own busy answer marks the upload failed (`upload`) and is not tried again.
 	fn save(&self, ino: u64, wait: Duration) -> Result<(), Errno> {
 		let until = Instant::now() + wait;
 		loop {
 			let left = until.saturating_duration_since(Instant::now());
-			match self
+			let r = self
 				.dev_within(left, None, false)
-				.and_then(|mut dev| self.upload(&mut dev, ino))
-			{
-				Err(Errno::EBUSY) if !left.is_zero() && !caller::stopping() => std::thread::sleep(BUSY_RETRY),
+				.and_then(|mut dev| self.upload(&mut dev, ino));
+			let refused = || self.state().nodes.get(&ino).is_some_and(|n| n.failed);
+			match r {
+				Err(Errno::EBUSY) if !left.is_zero() && !caller::stopping() && !refused() => {
+					std::thread::sleep(BUSY_RETRY)
+				}
 				r => return r,
 			}
 		}

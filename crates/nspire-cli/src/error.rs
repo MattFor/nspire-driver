@@ -164,6 +164,8 @@ impl From<LinkError> for CliError {
 				"another program is using the calculator (another nspire command, the file manager, or TI's software \
 				 through the Wine bridge); retry when it is done, or close it",
 			),
+			LinkError::CalculatorBusy(_) => CliError::new(BUSY, "busy", message)
+				.hint("the calculator is busy with something else; retry when it is done"),
 			LinkError::Protocol(_) => CliError::new(FAILURE, "protocol", message)
 				.hint("unplug and replug the calculator, then retry; -vvv logs the exchange"),
 			LinkError::Transport(t) => match t {

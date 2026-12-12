@@ -322,9 +322,9 @@ pub fn write_frame(w: &mut (impl Write + ?Sized), json: &Map<String, Value>, pay
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireError {
 	/// `NotFound`, `AlreadyExists`, `NotEmpty`, `IsDirectory`, `NotDirectory`, `InvalidPath`, `StorageFull`,
-	/// `Refused`, `NotAllowed`, `Unsupported`, `Busy`, `Protocol` or `Transport`. A daemon older than
-	/// `NotAllowed` sends `Refused` for the same refusal; a client older than it reads `NotAllowed` as `Protocol`
-	/// with the message.
+	/// `Refused`, `NotAllowed`, `Unsupported`, `Busy`, `CalculatorBusy`, `Protocol` or `Transport`. A daemon older
+	/// than `NotAllowed` sends `Refused` for the same refusal; a client older than it reads `NotAllowed` as
+	/// `Protocol` with the message. The same holds for `CalculatorBusy`, which an older daemon sends as `Busy`.
 	pub kind: String,
 	/// `Timeout`, `Disconnected`, `PermissionDenied`, `Busy` or `Io`, for `kind == "Transport"`.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -350,6 +350,7 @@ pub fn error_to_wire(e: &Error) -> WireError {
 		Error::NotAllowed(s) => ("NotAllowed", None, Some(s)),
 		Error::Unsupported(s) => ("Unsupported", None, Some(s)),
 		Error::Busy(s) => ("Busy", None, Some(s)),
+		Error::CalculatorBusy(s) => ("CalculatorBusy", None, Some(s)),
 		Error::Protocol(s) => ("Protocol", None, Some(s)),
 		Error::Transport(t) => match t {
 			TransportError::Timeout => ("Transport", Some("Timeout"), None),
@@ -385,6 +386,7 @@ pub fn error_from_wire(w: WireError) -> Error {
 		("NotAllowed", _) => Error::NotAllowed(d),
 		("Unsupported", _) => Error::Unsupported(d),
 		("Busy", _) => Error::Busy(d),
+		("CalculatorBusy", _) => Error::CalculatorBusy(d),
 		("Protocol", _) => Error::Protocol(d),
 		("Transport", Some("Timeout")) => Error::Transport(TransportError::Timeout),
 		("Transport", Some("Disconnected")) => Error::Transport(TransportError::Disconnected),
@@ -865,6 +867,7 @@ mod tests {
 			Error::NotAllowed("/Exit Test Mode.tns".into()),
 			Error::Unsupported("x".into()),
 			Error::Busy("leased".into()),
+			Error::CalculatorBusy("write /a.tns: the calculator is busy".into()),
 			Error::Protocol("garbage".into()),
 			Error::Transport(TransportError::Timeout),
 			Error::Transport(TransportError::Disconnected),

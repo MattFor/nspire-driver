@@ -62,7 +62,7 @@ pub(crate) fn status_error(code: u8, op: &str, path: &str) -> Error {
 		0x0A => Error::NotFound(path.to_owned()),
 		0x0C => Error::IsDirectory(path.to_owned()),
 		0x0D => Error::Refused(at("cancelled on the calculator")),
-		0x0E => Error::Busy(at("the calculator is busy")),
+		0x0E => Error::CalculatorBusy(at("the calculator is busy")),
 		0x0F => Error::InvalidPath(at("invalid name")),
 		0x10 => Error::Protocol(at("not listing a directory")),
 		0x12 => Error::AlreadyExists(path.to_owned()),
@@ -256,7 +256,7 @@ pub(crate) mod tests {
 		assert!(matches!(status_error(0x02, "x", p), Error::StorageFull));
 		// Codes from TI's status table.
 		assert!(matches!(status_error(0x01, "write", p), Error::StorageFull));
-		assert!(matches!(status_error(0x0E, "write", p), Error::Busy(m) if m.contains(p)));
+		assert!(matches!(status_error(0x0E, "write", p), Error::CalculatorBusy(m) if m.contains(p)));
 		assert!(status_error(0x14, "write", p).to_string().contains("too deep"));
 		assert!(matches!(install_error(0x01), Error::Busy(_)));
 		assert!(install_error(0x08).to_string().contains("battery"));
