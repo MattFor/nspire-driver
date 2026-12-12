@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 
 use fuser::{Errno, FileType};
 use nspire_link::{
-	Battery, Calculator, DeviceInfo, DirEntry, EntryKind, Error, Family, Key, Progress, Result, Screenshot,
+	Battery, Calculator, Cancel, DeviceInfo, DirEntry, EntryKind, Error, Family, Key, Progress, Result, Screenshot,
 	TransportError, Version,
 };
 
 use super::{Core, MAX_FILE, ROOT, SCRATCH_LIMIT, errno};
+use crate::caller;
 
 const LONG: Duration = Duration::from_secs(3600);
 
@@ -32,6 +33,10 @@ struct FakeState {
 	free: u64,
 	/// Time a write takes.
 	write_delay: Duration,
+	/// The caller's cancel check, asked before every request.
+	cancel: Option<Cancel>,
+	/// How long the calculator seems silent to that check.
+	quiet: Duration,
 }
 
 /// A calculator with nspire-link's semantics (rename refuses an existing target, copy overwrites only when
@@ -131,6 +136,9 @@ impl FakeState {
 			self.calls.push(call);
 			return Err(Error::Transport(TransportError::Disconnected));
 		}
+		if self.cancel.as_ref().is_some_and(|c| c(self.quiet)) {
+			return Err(Error::Transport(TransportError::Io("cancelled".into())));
+		}
 		let failure = self.fail.iter().position(|(prefix, _)| call.starts_with(prefix));
 		self.calls.push(call);
 		match failure {
@@ -173,6 +181,10 @@ impl FakeState {
 }
 
 impl Calculator for Fake {
+	fn set_cancel(&mut self, cancel: Option<Cancel>) {
+		self.st().cancel = cancel;
+	}
+
 	fn info(&mut self) -> Result<DeviceInfo> {
 		let mut s = self.st();
 		s.begin("info", "")?;
@@ -1384,4 +1396,83 @@ fn temporary_files_share_a_memory_limit() {
 	assert_eq!(cp_in(&core, ROOT, ".c.tns.Ab12Cd", &[5; 600]), Err(Errno::ENOSPC));
 	core.unlink(ROOT, os(".a.tns.Ab12Cd")).unwrap();
 	cp_in(&core, ROOT, ".d.tns.Ab12Cd", &[5; 600]).unwrap();
+}
+
+#[test]
+fn a_busy_calculator_answers_from_the_last_listing() {
+	let fake = Fake::new();
+	fake.put("/a.tns", b"abc").dir("/D");
+	let core = fake.core(Duration::ZERO, false);
+	ino(&core, "/a.tns").unwrap();
+	let d = ino(&core, "/D").unwrap();
+	core.statfs().unwrap();
+	let held = core.calc.lock().unwrap();
+	let t = Instant::now();
+	assert_eq!(core.lookup(ROOT, os("a.tns")).unwrap().size, 3);
+	core.statfs().unwrap();
+	assert_eq!(core.lookup(d, os("f.tns")).unwrap_err(), Errno::EBUSY, "never listed");
+	assert!(t.elapsed() < Duration::from_secs(2));
+	drop(held);
+	assert_eq!(core.lookup(d, os("f.tns")).unwrap_err(), Errno::ENOENT);
+}
+
+#[test]
+fn a_silent_calculator_fails_only_the_listing() {
+	let fake = Fake::new();
+	fake.put("/a.tns", b"abc").dir("/D");
+	let core = fake.core(Duration::ZERO, false);
+	let a = ino(&core, "/a.tns").unwrap();
+	let d = ino(&core, "/D").unwrap();
+	fake.st().quiet = Duration::from_secs(10);
+	assert_eq!(
+		core.lookup(ROOT, os("a.tns")).unwrap().size,
+		3,
+		"the last listing answers"
+	);
+	assert_eq!(core.lookup(d, os("f.tns")).unwrap_err(), Errno::ETIMEDOUT);
+	// A transfer keeps TI's long waits.
+	let fh = core.open(a, false).unwrap();
+	assert_eq!(core.read(fh, 0, 3).unwrap(), b"abc");
+	core.release(fh);
+	assert!(fake.st().cancel.is_none(), "the check ends with its request");
+}
+
+#[test]
+fn a_request_ends_when_its_sender_is_told_to_stop() {
+	let fake = Fake::new();
+	fake.put("/a.tns", b"abc");
+	let core = fake.core(LONG, false);
+	let a = ino(&core, "/a.tns").unwrap();
+	let fh = core.open(a, true).unwrap();
+	core.write(fh, 0, b"xyz").unwrap();
+	let p = caller::Stopped::new();
+	p.kill("-TERM");
+	caller::set(p.pid());
+	let held = core.calc.lock().unwrap();
+	let t = Instant::now();
+	assert_eq!(
+		core.flush(fh).unwrap_err(),
+		Errno::EINTR,
+		"while waiting for the calculator"
+	);
+	assert!(t.elapsed() < Duration::from_secs(1));
+	drop(held);
+	assert_eq!(core.flush(fh).unwrap_err(), Errno::EINTR, "while waiting on it");
+	assert_eq!(fake.file("/a.tns").unwrap(), b"abc");
+	// The release saves what the stopped writer left.
+	caller::set(0);
+	core.release(fh);
+	assert_eq!(fake.file("/a.tns").unwrap(), b"xyz");
+}
+
+#[test]
+fn a_release_waits_out_a_busy_calculator() {
+	let fake = Fake::new();
+	let core = fake.core(LONG, false);
+	let (_, fh) = core.create(ROOT, os("n.tns"), true, false).unwrap();
+	core.write(fh, 0, b"new").unwrap();
+	fake.fail("write /n.tns", Error::Busy("another client".into()));
+	fake.fail("write /n.tns", Error::Busy("another client".into()));
+	core.release(fh);
+	assert_eq!(fake.file("/n.tns").unwrap(), b"new");
 }

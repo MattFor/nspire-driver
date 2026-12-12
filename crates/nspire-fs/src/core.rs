@@ -12,9 +12,10 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{DirBuilder, OpenOptions};
 use std::io::{self, Write};
+use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
 use fuser::{Errno, FileAttr, FileType, INodeNo};
@@ -22,6 +23,7 @@ use log::{debug, error, info, warn};
 use nspire_link::{Calculator, DirEntry, EntryKind, Error, TransportError};
 
 use crate::SharedCalculator;
+use crate::caller;
 use crate::names::{self, Class};
 
 /// Inode of the mount's root, the calculator's `/`.
@@ -35,7 +37,42 @@ pub(crate) const BLOCK: u32 = 4096;
 /// Deepest folder nesting walked when building a path; only a corrupted tree reaches it.
 const MAX_DEPTH: usize = 256;
 
-type Dev<'a> = MutexGuard<'a, Box<dyn Calculator>>;
+/// How long a listing or `statfs` waits for another request on the calculator; then the last listing answers,
+/// or `EBUSY`. File managers ask these all the time.
+const META_WAIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 2000 });
+/// How long other requests wait for another request on the calculator before `EBUSY`.
+const WAIT: Duration = Duration::from_secs(30);
+/// How long a listing or `statfs` waits on a silent calculator (`ETIMEDOUT`); TI's long waits are for transfers.
+const META_SILENCE: Duration = Duration::from_secs(10);
+/// How long a release waits for another request on the calculator: it may hold the only copy of the changes.
+const RELEASE_WAIT: Duration = Duration::from_secs(600);
+/// How often a release tries again while the calculator is busy.
+const RELEASE_RETRY: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1000 });
+/// How often a waiting request looks at the calculator's lock and at its sender.
+const WAIT_POLL: Duration = Duration::from_millis(10);
+
+/// The calculator, held for one request, with that request's cancel check (see [`caller`]).
+struct Dev<'a>(MutexGuard<'a, Box<dyn Calculator>>);
+
+impl Deref for Dev<'_> {
+	type Target = Box<dyn Calculator>;
+
+	fn deref(&self) -> &Self::Target {
+		&self.0
+	}
+}
+
+impl DerefMut for Dev<'_> {
+	fn deref_mut(&mut self) -> &mut Self::Target {
+		&mut self.0
+	}
+}
+
+impl Drop for Dev<'_> {
+	fn drop(&mut self) {
+		self.0.set_cancel(None);
+	}
+}
 
 /// Where a file's contents live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +102,8 @@ struct Node {
 	children: Vec<u64>,
 	/// When the children were last listed from the calculator.
 	listed: Option<Instant>,
+	/// The children were listed at least once: a stale listing can answer while the calculator is busy.
+	known: bool,
 	/// Open handles.
 	open: u32,
 	/// Open handles that may write.
@@ -94,6 +133,7 @@ impl Node {
 			linked: true,
 			children: Vec::new(),
 			listed: None,
+			known: false,
 			open: 0,
 			writers: 0,
 			data: None,
@@ -356,6 +396,7 @@ impl State {
 		if let Some(d) = self.nodes.get_mut(&dir) {
 			d.children = children;
 			d.listed = Some(Instant::now());
+			d.known = true;
 		}
 	}
 
@@ -443,9 +484,9 @@ pub(crate) fn errno(e: &Error) -> Errno {
 	}
 }
 
-/// Log a failed calculator request and return its errno.
+/// Log a failed calculator request and return its errno (`EINTR` or `ETIMEDOUT` when its cancel check stopped it).
 fn failed(op: &str, path: &str, e: Error) -> Errno {
-	let n = errno(&e);
+	let n = caller::stopped().unwrap_or_else(|| errno(&e));
 	// Expected answers, busy included (TI's software holds the calculator; the daemon logs the lease once).
 	if matches!(n, Errno::ENOENT | Errno::EEXIST | Errno::ENOTEMPTY | Errno::EBUSY) {
 		debug!("{op} {path}: {e}");
@@ -506,8 +547,38 @@ impl Core {
 		self.state.lock().unwrap_or_else(PoisonError::into_inner)
 	}
 
-	fn dev(&self) -> Dev<'_> {
-		self.calc.lock().unwrap_or_else(PoisonError::into_inner)
+	/// The calculator for a listing or `statfs`: waits [`META_WAIT`], gives up on a silent calculator after
+	/// [`META_SILENCE`].
+	fn dev_meta(&self) -> Result<Dev<'_>, Errno> {
+		self.dev_within(META_WAIT, Some(META_SILENCE))
+	}
+
+	/// The calculator for any other request: waits [`WAIT`], then TI's long waits for the transfer itself.
+	fn dev(&self) -> Result<Dev<'_>, Errno> {
+		self.dev_within(WAIT, None)
+	}
+
+	/// Wait up to `wait` for the calculator (`EBUSY`); a sender told to stop gets `EINTR`, also while it waits.
+	fn dev_within(&self, wait: Duration, silence: Option<Duration>) -> Result<Dev<'_>, Errno> {
+		let until = Instant::now() + wait;
+		let mut g = loop {
+			match self.calc.try_lock() {
+				Ok(g) => break g,
+				Err(TryLockError::Poisoned(p)) => break p.into_inner(),
+				Err(TryLockError::WouldBlock) => {}
+			}
+			if caller::stopping() {
+				return Err(Errno::EINTR);
+			}
+			if Instant::now() >= until {
+				debug!("the calculator is busy with another request");
+				return Err(Errno::EBUSY);
+			}
+			// ponytail: polls the lock; a condition variable pays off only with many waiting requests.
+			std::thread::sleep(WAIT_POLL);
+		};
+		g.set_cancel(Some(caller::check(silence)));
+		Ok(Dev(g))
 	}
 
 	fn writable(&self) -> Result<(), Errno> {
@@ -570,7 +641,8 @@ impl Core {
 		}
 	}
 
-	/// Run `f` once folder `dir` is listed; without the device when the listing is fresh.
+	/// Run `f` once folder `dir` is listed; without the device when the listing is fresh, and on the last listing
+	/// when the calculator is busy or silent.
 	fn with_listed<R>(&self, dir: u64, f: impl FnOnce(&mut State) -> Result<R, Errno>) -> Result<R, Errno> {
 		{
 			let mut st = self.state();
@@ -578,8 +650,12 @@ impl Core {
 				return f(&mut st);
 			}
 		}
-		let mut dev = self.dev();
-		self.listed(&mut dev, dir)?;
+		match self.dev_meta().and_then(|mut dev| self.listed(&mut dev, dir)) {
+			Err(Errno::EBUSY | Errno::ETIMEDOUT) if self.state().node(dir).is_ok_and(|n| n.known) => {
+				debug!("the calculator is busy; answering from the last listing");
+			}
+			r => r?,
+		}
 		f(&mut self.state())
 	}
 
@@ -638,11 +714,13 @@ impl Core {
 				Ok(())
 			}
 			Err(e) => {
+				let e = failed("write", &path, e);
+				// A writer told to stop leaves the upload to the release.
 				if let Ok(n) = st.node_mut(ino) {
-					n.failed = n.version == version;
+					n.failed = n.version == version && e != Errno::EINTR;
 				}
 				st.stale(parent);
-				Err(failed("write", &path, e))
+				Err(e)
 			}
 		}
 	}
@@ -710,7 +788,7 @@ impl Core {
 		};
 		let mut dev = None;
 		if !resize(&mut self.state())? {
-			let mut d = self.dev();
+			let mut d = self.dev()?;
 			self.load(&mut d, ino)?;
 			resize(&mut self.state())?;
 			dev = Some(d);
@@ -724,7 +802,10 @@ impl Core {
 		{
 			return Ok(());
 		}
-		let mut dev = dev.unwrap_or_else(|| self.dev());
+		let mut dev = match dev {
+			Some(d) => d,
+			None => self.dev()?,
+		};
 		let result = self.upload(&mut dev, ino);
 		let mut st = self.state();
 		if let Ok(n) = st.node_mut(ino)
@@ -758,7 +839,7 @@ impl Core {
 		self.writable()?;
 		let name = utf8(name, Errno::EINVAL)?;
 		let class = names::file_class(name)?;
-		let mut dev = self.dev();
+		let mut dev = self.dev()?;
 		self.listed(&mut dev, parent)?;
 		let mut st = self.state();
 		match class {
@@ -822,7 +903,7 @@ impl Core {
 			}
 			ino
 		};
-		let mut dev = self.dev();
+		let mut dev = self.dev()?;
 		self.load(&mut dev, ino)?;
 		let st = self.state();
 		st.node(ino)?.data.as_deref().map(slice).ok_or(Errno::EIO)
@@ -864,7 +945,7 @@ impl Core {
 			ino
 		};
 		// The rest of the file must survive a partial overwrite.
-		let mut dev = self.dev();
+		let mut dev = self.dev()?;
 		self.load(&mut dev, ino)?;
 		splice(&mut self.state(), ino)?;
 		Ok(written)
@@ -880,12 +961,12 @@ impl Core {
 			}
 			h.ino
 		};
-		self.upload(&mut self.dev(), ino)
+		self.upload(&mut self.dev()?, ino)
 	}
 
 	pub(crate) fn fsync(&self, fh: u64) -> Result<(), Errno> {
 		let ino = self.state().handle(fh)?.ino;
-		self.upload(&mut self.dev(), ino)
+		self.upload(&mut self.dev()?, ino)
 	}
 
 	/// The last close of a handle. Changes not uploaded by a flush (writes through `mmap`) are uploaded here;
@@ -903,9 +984,23 @@ impl Core {
 			}
 			h.ino
 		};
-		let mut dev = self.dev();
-		if let Err(e) = self.upload(&mut dev, ino) {
-			debug!("upload at release failed: {e:?}");
+		// Nobody waits for a release, and it may hold the only copy of the changes: wait while the calculator is
+		// busy (also with another client of the daemon, which answers Busy after a few seconds).
+		let until = Instant::now() + RELEASE_WAIT;
+		loop {
+			match self
+				.dev_within(RELEASE_WAIT, None)
+				.and_then(|mut dev| self.upload(&mut dev, ino))
+			{
+				Err(Errno::EBUSY) if Instant::now() < until => {
+					std::thread::sleep(RELEASE_RETRY);
+					continue;
+				}
+				Err(Errno::EBUSY) => error!("changes not saved: the calculator stayed busy"),
+				Err(e) => debug!("upload at release failed: {e:?}"),
+				Ok(()) => {}
+			}
+			break;
 		}
 		self.state().close(ino, true);
 	}
@@ -969,7 +1064,7 @@ impl Core {
 		self.writable()?;
 		let name = utf8(name, Errno::EINVAL)?;
 		names::dir_name(name)?;
-		let mut dev = self.dev();
+		let mut dev = self.dev()?;
 		self.listed(&mut dev, parent)?;
 		let path = {
 			let st = self.state();
@@ -986,6 +1081,7 @@ impl Core {
 		let mut st = self.state();
 		let mut node = Node::new(parent, name.to_owned(), EntryKind::Directory, Backing::Device);
 		node.listed = Some(Instant::now());
+		node.known = true;
 		let ino = st.add(node);
 		self.attr(&st, ino)
 	}
@@ -993,7 +1089,7 @@ impl Core {
 	pub(crate) fn unlink(&self, parent: u64, name: &OsStr) -> Result<(), Errno> {
 		self.writable()?;
 		let name = utf8(name, Errno::ENOENT)?;
-		let mut dev = self.dev();
+		let mut dev = self.dev()?;
 		self.listed(&mut dev, parent)?;
 		let (ino, path) = {
 			let mut st = self.state();
@@ -1026,7 +1122,7 @@ impl Core {
 	pub(crate) fn rmdir(&self, parent: u64, name: &OsStr) -> Result<(), Errno> {
 		self.writable()?;
 		let name = utf8(name, Errno::ENOENT)?;
-		let mut dev = self.dev();
+		let mut dev = self.dev()?;
 		self.listed(&mut dev, parent)?;
 		let ino = {
 			let st = self.state();
@@ -1074,7 +1170,7 @@ impl Core {
 		if !names::valid(newname) {
 			return Err(Errno::EINVAL);
 		}
-		let mut dev = self.dev();
+		let mut dev = self.dev()?;
 		self.listed(&mut dev, parent)?;
 		self.listed(&mut dev, newparent)?;
 		let (src, dst, kind) = {
@@ -1321,13 +1417,21 @@ impl Core {
 		}
 	}
 
+	/// Free space, at most a cache period old; older while the calculator is busy or silent.
 	pub(crate) fn statfs(&self) -> Result<Statfs, Errno> {
-		if let Some((at, s)) = self.state().statfs
+		let last = self.state().statfs;
+		if let Some((at, s)) = last
 			&& at.elapsed() < self.ttl
 		{
 			return Ok(s);
 		}
-		let info = self.dev().info().map_err(|e| failed("device info", "", e))?;
+		let info = self
+			.dev_meta()
+			.and_then(|mut dev| dev.info().map_err(|e| failed("device info", "", e)));
+		let info = match (info, last) {
+			(Err(Errno::EBUSY | Errno::ETIMEDOUT), Some((_, s))) => return Ok(s),
+			(r, _) => r?,
+		};
 		let s = Statfs {
 			blocks: info.total_storage / u64::from(BLOCK),
 			free: info.free_storage / u64::from(BLOCK),

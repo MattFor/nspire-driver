@@ -145,6 +145,14 @@ never hold up other work. What can wait how long:
   closes its connection when the check says stop, so the daemon stops at once too; the next call reconnects.
 - What never blocks on a device: `nspire devices` and every status call, `watch`, the manager's table, and
   requests to other calculators. The Wine bridge lease waits like a request (then TI's software gets "busy").
+- The mount: a lookup, `getattr`, `opendir` or `statfs` waits 2 s for the calculator and 10 s for its silence,
+  then answers from the last listing, or fails alone with EBUSY or ETIMEDOUT. Reads, writes and closes keep the
+  long waits: they move the data. fuser answers the kernel's `FUSE_INTERRUPT` with ENOSYS, so the mount
+  checks itself whether the waiting process has SIGINT, SIGTERM, SIGHUP, SIGQUIT or SIGKILL pending and then
+  answers EINTR (otherwise not even SIGKILL ends it). A stopped close leaves the upload to the release. A
+  release is never stopped, and while the calculator is busy it tries again for up to 10 minutes.
+- The CLI says `still waiting for the calculator (Ctrl+C stops)` once a wait passes 5 s. Ctrl+C ends the
+  program; `get` writes no local file before the whole document has arrived.
 
 ## Quality bar
 

@@ -3,13 +3,21 @@
 use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle};
-use nspire_link::{DirEntry, EntryKind, Version};
+use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle, WeakProgressBar};
+use nspire_link::{Cancel, DirEntry, EntryKind, Version};
 use serde_json::{Value, json};
 
 use crate::error::{CliError, Result};
+
+/// A wait this long on the calculator is reported, once per wait.
+const SLOW: Duration = Duration::from_secs(5);
+
+/// The progress bar on the terminal, so that a notice goes above it.
+static BAR: Mutex<Option<WeakProgressBar>> = Mutex::new(None);
 
 /// How to print, from the global options. Copied into every command.
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +43,32 @@ impl Out {
 		}
 	}
 
+	/// A check for [`nspire_link::Calculator::set_cancel`] that stops nothing (Ctrl+C ends the program) but says
+	/// so on standard error when the calculator keeps the command waiting; not with `--quiet`.
+	pub fn waiting(&self) -> Option<Cancel> {
+		if self.quiet {
+			return None;
+		}
+		let shown = AtomicBool::new(false);
+		Some(Arc::new(move |quiet| {
+			if quiet < SLOW {
+				shown.store(false, Ordering::Relaxed);
+			} else if !shown.swap(true, Ordering::Relaxed) {
+				let msg = "nspire: still waiting for the calculator (Ctrl+C stops)";
+				let bar = BAR
+					.lock()
+					.unwrap_or_else(PoisonError::into_inner)
+					.as_ref()
+					.and_then(WeakProgressBar::upgrade);
+				match bar {
+					Some(b) => b.println(msg),
+					None => eprintln!("{msg}"),
+				}
+			}
+			false
+		}))
+	}
+
 	/// Print text on standard output.
 	pub fn print(&self, text: &str) -> Result<()> {
 		write_stdout(text.as_bytes())
@@ -58,6 +92,7 @@ impl Out {
 			.unwrap_or_else(|_| ProgressStyle::default_bar());
 		bar.set_style(style);
 		bar.set_message(label.to_owned());
+		*BAR.lock().unwrap_or_else(PoisonError::into_inner) = Some(bar.downgrade());
 		Bar(Some(bar))
 	}
 }

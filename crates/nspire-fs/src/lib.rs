@@ -130,6 +130,7 @@
 //! again, if they changed, when a lazily unmounted filesystem finally ends. If the process dies without
 //! unmounting, the mount point is left "not connected" until `fusermount3 -u` runs on it.
 
+mod caller;
 mod core;
 mod fuse;
 mod names;

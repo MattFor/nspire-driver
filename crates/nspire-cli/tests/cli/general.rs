@@ -276,6 +276,17 @@ fn open_failures_explain_the_fix() {
 		assert_eq!(err["kind"], "timeout");
 		assert_eq!(err["code"], 9);
 		assert!(err["hint"].as_str().unwrap().contains("wake the calculator"));
+		// A classic handheld that does not acknowledge is given up on after 5 s; a CX II gets 60 s of resends.
+		let said = stderr(&e)
+			.matches("still waiting for the calculator (Ctrl+C stops)")
+			.count();
+		assert_eq!(
+			said,
+			usize::from(model == "cx2tcas"),
+			"{model}: a long wait is reported once"
+		);
+		let e = s.faulty("stall", &["--quiet", "ls"]).code(9);
+		assert!(!stderr(&e).contains("still waiting"), "{model}: --quiet");
 		let e = s.faulty("permission-denied", &["--json", "info"]).code(4);
 		assert_eq!(json_error(&e)["kind"], "permission_denied");
 		assert!(stdout(&e).is_empty());

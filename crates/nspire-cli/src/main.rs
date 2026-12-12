@@ -33,7 +33,11 @@ impl Ctx {
 	pub fn calc(&mut self) -> Result<&mut dyn Calculator> {
 		let conn = match self.conn.take() {
 			Some(c) => c,
-			None => backend::connect(self.device.as_deref())?,
+			None => {
+				let mut c = backend::connect(self.device.as_deref())?;
+				c.calc.set_cancel(self.out.waiting());
+				c
+			}
 		};
 		Ok(self.conn.insert(conn).calc.as_mut())
 	}

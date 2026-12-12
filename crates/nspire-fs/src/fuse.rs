@@ -12,6 +12,7 @@ use fuser::{
 	ReplyWrite, ReplyXattr, Request, TimeOrNow, WriteFlags,
 };
 
+use crate::caller;
 use crate::core::{BLOCK, Core};
 
 /// Longest name the calculator takes: a top-level entry of `MAX_PATH` bytes with its `/`.
@@ -52,14 +53,16 @@ impl Filesystem for NspireFs {
 		self.core.rescue();
 	}
 
-	fn lookup(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
+	fn lookup(&self, req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
+		caller::set(req.pid());
 		match self.core.lookup(parent.0, name) {
 			Ok(attr) => reply.entry(&self.core.ttl, &attr, Generation(0)),
 			Err(e) => reply.error(e),
 		}
 	}
 
-	fn getattr(&self, _req: &Request, ino: INodeNo, _fh: Option<FileHandle>, reply: ReplyAttr) {
+	fn getattr(&self, req: &Request, ino: INodeNo, _fh: Option<FileHandle>, reply: ReplyAttr) {
+		caller::set(req.pid());
 		match self.core.getattr(ino.0) {
 			Ok(attr) => reply.attr(&self.core.ttl, &attr),
 			Err(e) => reply.error(e),
@@ -68,7 +71,7 @@ impl Filesystem for NspireFs {
 
 	fn setattr(
 		&self,
-		_req: &Request,
+		req: &Request,
 		ino: INodeNo,
 		_mode: Option<u32>,
 		_uid: Option<u32>,
@@ -85,6 +88,7 @@ impl Filesystem for NspireFs {
 		_kill_suid_gid: bool,
 		reply: ReplyAttr,
 	) {
+		caller::set(req.pid());
 		match self.core.setattr(ino.0, size) {
 			Ok(attr) => reply.attr(&self.core.ttl, &attr),
 			Err(e) => reply.error(e),
@@ -93,7 +97,7 @@ impl Filesystem for NspireFs {
 
 	fn mknod(
 		&self,
-		_req: &Request,
+		req: &Request,
 		parent: INodeNo,
 		name: &OsStr,
 		mode: u32,
@@ -102,6 +106,7 @@ impl Filesystem for NspireFs {
 		_owner: Owner,
 		reply: ReplyEntry,
 	) {
+		caller::set(req.pid());
 		match self.core.mknod(parent.0, name, mode & libc::S_IFMT == libc::S_IFREG) {
 			Ok(attr) => reply.entry(&self.core.ttl, &attr, Generation(0)),
 			Err(e) => reply.error(e),
@@ -110,7 +115,7 @@ impl Filesystem for NspireFs {
 
 	fn mkdir(
 		&self,
-		_req: &Request,
+		req: &Request,
 		parent: INodeNo,
 		name: &OsStr,
 		_mode: u32,
@@ -118,17 +123,20 @@ impl Filesystem for NspireFs {
 		_owner: Owner,
 		reply: ReplyEntry,
 	) {
+		caller::set(req.pid());
 		match self.core.mkdir(parent.0, name) {
 			Ok(attr) => reply.entry(&self.core.ttl, &attr, Generation(0)),
 			Err(e) => reply.error(e),
 		}
 	}
 
-	fn unlink(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+	fn unlink(&self, req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+		caller::set(req.pid());
 		empty(reply, self.core.unlink(parent.0, name));
 	}
 
-	fn rmdir(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+	fn rmdir(&self, req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+		caller::set(req.pid());
 		empty(reply, self.core.rmdir(parent.0, name));
 	}
 
@@ -146,7 +154,7 @@ impl Filesystem for NspireFs {
 
 	fn rename(
 		&self,
-		_req: &Request,
+		req: &Request,
 		parent: INodeNo,
 		name: &OsStr,
 		newparent: INodeNo,
@@ -155,6 +163,7 @@ impl Filesystem for NspireFs {
 		_owner: Option<Owner>,
 		reply: ReplyEmpty,
 	) {
+		caller::set(req.pid());
 		if !(flags - RenameFlags::RENAME_NOREPLACE).is_empty() {
 			// RENAME_EXCHANGE and RENAME_WHITEOUT have no equivalent on the calculator.
 			return reply.error(Errno::EINVAL);
@@ -179,7 +188,7 @@ impl Filesystem for NspireFs {
 
 	fn read(
 		&self,
-		_req: &Request,
+		req: &Request,
 		_ino: INodeNo,
 		fh: FileHandle,
 		offset: u64,
@@ -188,6 +197,7 @@ impl Filesystem for NspireFs {
 		_lock_owner: Option<LockOwner>,
 		reply: ReplyData,
 	) {
+		caller::set(req.pid());
 		match self.core.read(fh.0, offset, size) {
 			Ok(data) => reply.data(&data),
 			Err(e) => reply.error(e),
@@ -196,7 +206,7 @@ impl Filesystem for NspireFs {
 
 	fn write(
 		&self,
-		_req: &Request,
+		req: &Request,
 		_ino: INodeNo,
 		fh: FileHandle,
 		offset: u64,
@@ -206,6 +216,7 @@ impl Filesystem for NspireFs {
 		_lock_owner: Option<LockOwner>,
 		reply: ReplyWrite,
 	) {
+		caller::set(req.pid());
 		match self.core.write(fh.0, offset, data) {
 			Ok(n) => reply.written(n),
 			Err(e) => reply.error(e),
@@ -213,6 +224,7 @@ impl Filesystem for NspireFs {
 	}
 
 	fn flush(&self, req: &Request, _ino: INodeNo, fh: FileHandle, _lock_owner: LockOwner, reply: ReplyEmpty) {
+		caller::set(req.pid());
 		let opener = self
 			.openers
 			.lock()
@@ -236,6 +248,8 @@ impl Filesystem for NspireFs {
 		_flush: bool,
 		reply: ReplyEmpty,
 	) {
+		// A release saves changes nobody else will: never stopped for its sender.
+		caller::set(0);
 		self.openers
 			.lock()
 			.unwrap_or_else(PoisonError::into_inner)
@@ -244,11 +258,13 @@ impl Filesystem for NspireFs {
 		reply.ok();
 	}
 
-	fn fsync(&self, _req: &Request, _ino: INodeNo, fh: FileHandle, _datasync: bool, reply: ReplyEmpty) {
+	fn fsync(&self, req: &Request, _ino: INodeNo, fh: FileHandle, _datasync: bool, reply: ReplyEmpty) {
+		caller::set(req.pid());
 		empty(reply, self.core.fsync(fh.0));
 	}
 
-	fn opendir(&self, _req: &Request, ino: INodeNo, _flags: OpenFlags, reply: ReplyOpen) {
+	fn opendir(&self, req: &Request, ino: INodeNo, _flags: OpenFlags, reply: ReplyOpen) {
+		caller::set(req.pid());
 		match self.core.opendir(ino.0) {
 			Ok(fh) => reply.opened(FileHandle(fh), FopenFlags::empty()),
 			Err(e) => reply.error(e),
@@ -273,7 +289,8 @@ impl Filesystem for NspireFs {
 		reply.ok();
 	}
 
-	fn statfs(&self, _req: &Request, _ino: INodeNo, reply: ReplyStatfs) {
+	fn statfs(&self, req: &Request, _ino: INodeNo, reply: ReplyStatfs) {
+		caller::set(req.pid());
 		match self.core.statfs() {
 			Ok(s) => reply.statfs(s.blocks, s.free, s.free, 0, 0, BLOCK, NAME_LEN, BLOCK),
 			Err(e) => reply.error(e),
@@ -292,6 +309,7 @@ impl Filesystem for NspireFs {
 		_owner: Owner,
 		reply: ReplyCreate,
 	) {
+		caller::set(req.pid());
 		let (excl, trunc) = (flags & libc::O_EXCL != 0, flags & libc::O_TRUNC != 0);
 		match self.core.create(parent.0, name, excl, trunc) {
 			Ok((attr, fh)) => {

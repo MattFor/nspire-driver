@@ -1,0 +1,120 @@
+//! Who a FUSE request comes from, so that a wait on the calculator ends when that process is told to stop. fuser
+//! answers the kernel's `FUSE_INTERRUPT` with `ENOSYS`, so the kernel never asks; once a request is with us, the
+//! process cannot even be killed until we answer.
+
+use std::cell::Cell;
+use std::sync::Arc;
+use std::time::Duration;
+
+use fuser::Errno;
+use nspire_link::Cancel;
+
+/// SIGHUP, SIGINT, SIGQUIT, SIGKILL and SIGTERM: closing a terminal, Ctrl+C, `kill`.
+const STOP_SIGNALS: u64 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 8) | (1 << 14);
+
+thread_local! {
+	/// The thread that sent the request this FUSE thread serves.
+	static PID: Cell<u32> = const { Cell::new(0) };
+	/// Why the last cancel check on this thread said stop.
+	static STOPPED: Cell<Option<Errno>> = const { Cell::new(None) };
+}
+
+/// Record the sender of the request this thread serves now.
+pub(crate) fn set(pid: u32) {
+	PID.with(|p| p.set(pid));
+	STOPPED.with(|s| s.set(None));
+}
+
+/// Whether thread `pid` has a stop signal pending (it waits in our request, so nothing is delivered).
+pub(crate) fn told_to_stop(pid: u32) -> bool {
+	if pid == 0 {
+		return false;
+	}
+	let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
+		return false;
+	};
+	let mask = |key: &str| {
+		status
+			.lines()
+			.find_map(|l| l.strip_prefix(key))
+			.and_then(|v| u64::from_str_radix(v.trim(), 16).ok())
+			.unwrap_or(0)
+	};
+	(mask("SigPnd:") | mask("ShdPnd:")) & !mask("SigBlk:") & STOP_SIGNALS != 0
+}
+
+/// Whether the sender of this thread's request was told to stop.
+pub(crate) fn stopping() -> bool {
+	told_to_stop(PID.with(Cell::get))
+}
+
+/// The cancel check for a request of this thread: stop when the sender is told to stop (`EINTR`), and with
+/// `silence`, when the calculator has said nothing that long (`ETIMEDOUT`).
+pub(crate) fn check(silence: Option<Duration>) -> Cancel {
+	let pid = PID.with(Cell::get);
+	Arc::new(move |quiet| {
+		let why = if told_to_stop(pid) {
+			Errno::EINTR
+		} else if silence.is_some_and(|s| quiet >= s) {
+			Errno::ETIMEDOUT
+		} else {
+			return false;
+		};
+		STOPPED.with(|s| s.set(Some(why)));
+		true
+	})
+}
+
+/// Why a check on this thread stopped the last request, once.
+pub(crate) fn stopped() -> Option<Errno> {
+	STOPPED.with(Cell::take)
+}
+
+/// A stopped process: a signal sent to it stays pending, as for one waiting in a FUSE request.
+#[cfg(test)]
+pub(crate) struct Stopped(std::process::Child);
+
+#[cfg(test)]
+impl Stopped {
+	pub(crate) fn new() -> Stopped {
+		let s = Stopped(std::process::Command::new("sleep").arg("30").spawn().expect("sleep"));
+		s.kill("-STOP");
+		s
+	}
+
+	pub(crate) fn pid(&self) -> u32 {
+		self.0.id()
+	}
+
+	pub(crate) fn kill(&self, sig: &str) {
+		let ok = std::process::Command::new("kill")
+			.args([sig, &self.pid().to_string()])
+			.status()
+			.is_ok_and(|s| s.success());
+		assert!(ok, "kill {sig}");
+	}
+}
+
+#[cfg(test)]
+impl Drop for Stopped {
+	fn drop(&mut self) {
+		let _ = self.0.kill();
+		let _ = self.0.wait();
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_pending_stop_signal_is_seen() {
+		let p = Stopped::new();
+		assert!(!told_to_stop(p.pid()));
+		p.kill("-WINCH");
+		assert!(!told_to_stop(p.pid()), "only stop signals count");
+		p.kill("-TERM");
+		assert!(told_to_stop(p.pid()));
+		assert!(!told_to_stop(0));
+	}
+}
