@@ -158,6 +158,7 @@ impl From<LinkError> for CliError {
 			LinkError::StorageFull => CliError::new(STORAGE_FULL, "storage_full", message)
 				.hint("free space by deleting documents (nspire rm); nspire info shows the free storage"),
 			LinkError::Refused(_) => CliError::new(FAILURE, "refused", message),
+			LinkError::NotAllowed(_) => CliError::new(FAILURE, "not_allowed", message),
 			LinkError::Unsupported(_) => CliError::new(FAILURE, "unsupported", message),
 			LinkError::Busy(_) => CliError::new(BUSY, "busy", message).hint(
 				"another program (such as TI's software through the Wine bridge) is using the calculator; close it \

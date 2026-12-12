@@ -436,7 +436,7 @@ pub(crate) fn errno(e: &Error) -> Errno {
 		Error::NotDirectory(_) => Errno::ENOTDIR,
 		Error::InvalidPath(_) => Errno::EINVAL,
 		Error::StorageFull => Errno::ENOSPC,
-		Error::Refused(_) => Errno::EPERM,
+		Error::Refused(_) | Error::NotAllowed(_) => Errno::EPERM,
 		Error::Unsupported(_) => Errno::ENOTSUP,
 		Error::Busy(_) | Error::Transport(TransportError::Busy(_)) => Errno::EBUSY,
 		Error::Protocol(_) | Error::Transport(_) => Errno::EIO,

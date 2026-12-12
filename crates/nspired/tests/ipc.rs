@@ -105,15 +105,15 @@ fn errors_keep_their_kind() {
 	));
 	assert!(matches!(
 		c.write_file("/D/Exit Test Mode.tns", b"x", &mut |_| {}),
-		Err(Error::Refused(m)) if m.contains("Press-to-Test")
+		Err(Error::NotAllowed(m)) if m.contains("Press-to-Test")
 	));
 	assert!(matches!(
 		c.copy_file("/D/x.tns", "/exit test mode.tns", true),
-		Err(Error::Refused(_))
+		Err(Error::NotAllowed(_))
 	));
 	assert!(matches!(
 		c.rename("/D/x.tns", "/D/EXIT TEST MODE.tns"),
-		Err(Error::Refused(_))
+		Err(Error::NotAllowed(_))
 	));
 	assert!(sim.file("/D/x.tns").is_some() && sim.file("/D/Exit Test Mode.tns").is_none());
 	sim.inject(nspire_sim::Fault::StorageFull);

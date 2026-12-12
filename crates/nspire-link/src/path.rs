@@ -30,10 +30,11 @@ pub fn is_exit_test_mode(name: &str) -> bool {
 	stem == "exittestmode"
 }
 
-/// `Refused` for a document at the valid path `path` that could end Press-to-Test ([`is_exit_test_mode`]).
+/// [`Error::NotAllowed`] for a document at the valid path `path` that could end Press-to-Test
+/// ([`is_exit_test_mode`]).
 pub(crate) fn refuse_exit_test_mode(path: &str) -> Result<()> {
 	if is_exit_test_mode(name(path)) {
-		return Err(Error::Refused(format!(
+		return Err(Error::NotAllowed(format!(
 			"{path}: a document of this name ends Press-to-Test (exam mode), so it is never written; end the mode on \
 			 the handheld"
 		)));

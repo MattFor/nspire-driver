@@ -376,7 +376,8 @@ fn exit_test_mode_is_never_written() {
 		"Exit Test Mode",
 	] {
 		let to = format!("{T}/{name}");
-		let refused = |r: nspire_link::Result<()>| matches!(r, Err(Error::Refused(m)) if m.contains("Press-to-Test"));
+		let refused =
+			|r: nspire_link::Result<()>| matches!(r, Err(Error::NotAllowed(m)) if m.contains("Press-to-Test"));
 		assert!(refused(dev.write_file(&to, b"x", &mut |_| {})), "{name}");
 		assert!(refused(dev.copy_file(&format!("{T}/a.tns"), &to, true)), "{name}");
 		assert!(refused(dev.rename(&format!("{T}/a.tns"), &to)), "{name}");

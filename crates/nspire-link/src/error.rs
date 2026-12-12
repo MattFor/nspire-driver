@@ -33,6 +33,11 @@ pub enum Error {
 	/// The calculator refused the request (e.g. OS image for another model, or a busy/locked state).
 	#[error("calculator refused the request: {0}")]
 	Refused(String),
+	/// The library refused to send the request, to protect the handheld or an exam; nothing reached the calculator.
+	/// Today only a document named "Exit Test Mode" ([`crate::path::is_exit_test_mode`]) as a write, copy or rename
+	/// target. Retrying cannot help.
+	#[error("not allowed: {0}")]
+	NotAllowed(String),
 	/// The operation is not supported by this model or OS.
 	#[error("not supported: {0}")]
 	Unsupported(String),
