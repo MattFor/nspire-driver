@@ -1034,3 +1034,77 @@ fn slow_reads_never_hold_up_cached_listings() {
 		"ls behind four slow reads took {listed:?}"
 	);
 }
+
+/// A read-ahead carries the thread id of the thread that started it. When that thread ends while its process lives
+/// on, the mount stops the read (its sender is gone), and another thread of the process that waits for the same page
+/// still gets it: the kernel reads the page again for that thread, with its own id. Python's `ctypes` calls
+/// `readahead(2)` and `read(2)` directly (Rust forbids `unsafe` here; Python's own `read` retries EINTR).
+#[test]
+fn a_read_ahead_whose_thread_ended_never_fails_a_live_reader() {
+	need_fuse!();
+	if Command::new("python3").arg("-V").output().is_err() {
+		eprintln!("skipped: python3 is not available");
+		return;
+	}
+	const SCRIPT: &str = r#"
+import ctypes, os, sys, threading, time
+libc = ctypes.CDLL(None, use_errno=True)
+path = sys.argv[1]
+go = threading.Event()
+def ahead():
+    fd = os.open(path, os.O_RDONLY)
+    if libc.readahead(fd, ctypes.c_longlong(0), ctypes.c_size_t(4096)) != 0:
+        os._exit(3)
+    go.wait()
+got = {}
+def read():
+    fd = os.open(path, os.O_RDONLY)
+    buf = ctypes.create_string_buffer(8192)
+    n = libc.read(fd, buf, ctypes.c_size_t(8192))
+    got["data"] = buf.raw[:n] if n >= 0 else None
+    got["errno"] = ctypes.get_errno()
+starter = threading.Thread(target=ahead)
+starter.start()
+time.sleep(0.3)
+reader = threading.Thread(target=read)
+reader.start()
+time.sleep(0.5)
+go.set()
+starter.join()
+reader.join()
+if got["data"] is None:
+    sys.exit("read: " + os.strerror(got["errno"]))
+sys.stdout.buffer.write(got["data"])
+"#;
+	let o = MountOptions {
+		cache_ttl: Duration::from_secs(600),
+		..opts()
+	};
+	let env = Env::with("read-ahead", Model::NspireCx2TCas.profile(), o, |sim| {
+		sim.add_file("/a.tns", &data(1000)).unwrap();
+	});
+	assert_eq!(fs::metadata(env.p("a.tns")).unwrap().len(), 1000);
+	env.sim.hold();
+	let py = Command::new("python3")
+		.args(["-c", SCRIPT])
+		.arg(env.p("a.tns"))
+		.stdout(std::process::Stdio::piped())
+		.stderr(std::process::Stdio::piped())
+		.spawn()
+		.unwrap();
+	assert!(
+		eventually(|| env.calc.try_lock().is_err()),
+		"the read-ahead did not reach the calculator"
+	);
+	// The reader waits for the page, the read-ahead's thread ends, the mount stops its read, and the kernel asks
+	// again for the reader, which waits for the held calculator until it answers.
+	thread::sleep(Duration::from_millis(2000));
+	env.sim.release();
+	let out = py.wait_with_output().unwrap();
+	assert!(
+		out.status.success(),
+		"the live reader failed: {}",
+		String::from_utf8_lossy(&out.stderr)
+	);
+	assert_eq!(out.stdout, data(1000));
+}

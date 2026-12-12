@@ -162,6 +162,13 @@ never hold up other work. What can wait how long:
 - The mount's four FUSE threads never wait for the calculator: each request that may wait runs on a thread of
   its own. Four slow reads or saves (a file manager reads the start of each file to guess its type) thus never
   hold up a listing, lookup, `getattr` or `statfs` that the cache answers.
+- FUSE gives the id of the thread that sent a request, and a thread that has ended counts as told to stop. A live
+  process still never gets this EINTR. A thread that sends a lookup, read, write, close or any other request
+  waits in the kernel until the mount answers, so it cannot end first. The kernel sends a release or a
+  write-back with pid 0, and the mount never stops a release. Only a read-ahead can outlive its thread (a
+  `readahead(2)` or `posix_fadvise` call, or a reader's read-ahead window). Then another thread that waits for
+  the page still gets it: the kernel reads the page again for that thread, with its own id (test
+  `a_read_ahead_whose_thread_ended_never_fails_a_live_reader`).
 - The CLI says `still waiting for the calculator (Ctrl+C stops)` once a wait passes 5 s. Ctrl+C ends the
   program; `get` writes no local file before the whole document has arrived.
 
