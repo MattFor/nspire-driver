@@ -1108,3 +1108,56 @@ sys.stdout.buffer.write(got["data"])
 	);
 	assert_eq!(out.stdout, data(1000));
 }
+
+/// Many threads read documents that are not in memory at once (a parallel copy, an indexer): each read waits for
+/// its turn in arrival order, none fails however long the earlier transfers take, and a cached listing still
+/// answers meanwhile.
+#[test]
+fn parallel_readers_of_uncached_documents_take_turns() {
+	need_fuse!();
+	const N: usize = 16;
+	let o = MountOptions {
+		cache_ttl: Duration::from_secs(600),
+		..opts()
+	};
+	let env = Env::with("readers", Model::NspireCx2TCas.profile(), o, |sim| {
+		for i in 0..N {
+			sim.add_file(&format!("/d{i}.tns"), &data(20_000 + i)).unwrap();
+		}
+	});
+	assert_eq!(fs::read_dir(&env.dir).unwrap().count(), N);
+	env.sim.hold();
+	env.sim.clear_frames();
+	let readers: Vec<_> = (0..N)
+		.map(|i| {
+			let p = env.p(&format!("d{i}.tns"));
+			let reader = thread::spawn(move || fs::read(p));
+			thread::sleep(Duration::from_millis(50));
+			reader
+		})
+		.collect();
+	let t = Instant::now();
+	assert_eq!(fs::read_dir(&env.dir).unwrap().count(), N);
+	assert!(t.elapsed() < Duration::from_secs(2), "listing took {:?}", t.elapsed());
+	env.sim.release();
+	for (i, r) in readers.into_iter().enumerate() {
+		assert_eq!(r.join().unwrap().unwrap(), data(20_000 + i), "d{i}.tns");
+	}
+	// The order in which the requests for the documents went to the calculator.
+	let sent: Vec<Vec<u8>> = env
+		.sim
+		.frames()
+		.into_iter()
+		.filter(|f| f.direction == nspire_sim::Direction::Out)
+		.map(|f| f.data)
+		.collect();
+	let first = |i: usize| {
+		let name = format!("d{i}.tns").into_bytes();
+		sent.iter()
+			.position(|d| d.windows(name.len()).any(|w| w == name))
+			.unwrap_or(usize::MAX)
+	};
+	let order: Vec<usize> = (0..N).map(first).collect();
+	assert!(order[0] != usize::MAX, "no request names d0.tns");
+	assert!(order.windows(2).all(|w| w[0] < w[1]), "served out of order: {order:?}");
+}

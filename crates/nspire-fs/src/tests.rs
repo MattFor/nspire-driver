@@ -33,6 +33,8 @@ struct FakeState {
 	free: u64,
 	/// Time a write takes.
 	write_delay: Duration,
+	/// Time a read takes.
+	read_delay: Duration,
 	/// The caller's cancel check, asked before every request.
 	cancel: Option<Cancel>,
 	/// How long the calculator seems silent to that check.
@@ -239,6 +241,7 @@ impl Calculator for Fake {
 	fn read_file(&mut self, path: &str, _progress: &mut dyn FnMut(Progress)) -> Result<Vec<u8>> {
 		let mut s = self.st();
 		s.begin("read", path)?;
+		thread::sleep(s.read_delay);
 		match s.fs.get(path) {
 			Some(Some(d)) => Ok(d.clone()),
 			Some(None) => Err(Error::IsDirectory(path.into())),
@@ -1209,6 +1212,45 @@ fn cached_requests_do_not_wait_for_a_transfer() {
 	core.release(fh);
 	core.release(reader);
 	assert_eq!(fake.file("/big.tns").unwrap().len(), 1000);
+}
+
+/// Requests that wait for the calculator take turns in arrival order, and their wait (`WAIT`, 300 ms in tests)
+/// counts from their turn: the last of 12 reads of 60 ms waits 0.7 s and still succeeds.
+#[test]
+fn waiting_requests_take_turns_in_arrival_order() {
+	let fake = Fake::new();
+	for i in 0..12u8 {
+		fake.put(&format!("/d{i}.tns"), &[i; 10]);
+	}
+	let core = Arc::new(fake.core(LONG, false));
+	let handles: Vec<u64> = (0..12)
+		.map(|i| core.open(ino(&core, &format!("/d{i}.tns")).unwrap(), false).unwrap())
+		.collect();
+	fake.clear();
+	fake.st().read_delay = Duration::from_millis(60);
+	let readers: Vec<_> = handles
+		.into_iter()
+		.enumerate()
+		.map(|(i, fh)| {
+			let issued = core.line.lock().unwrap().next;
+			let reader = {
+				let core = Arc::clone(&core);
+				thread::spawn(move || core.read(fh, 0, 10))
+			};
+			// In line before the next one starts.
+			while core.line.lock().unwrap().next == issued {
+				thread::sleep(Duration::from_millis(1));
+			}
+			(i, reader)
+		})
+		.collect();
+	for (i, r) in readers {
+		assert_eq!(r.join().unwrap().unwrap(), vec![i as u8; 10], "d{i}");
+	}
+	let reads: Vec<String> = fake.calls().into_iter().filter(|c| c.starts_with("read")).collect();
+	let arrived: Vec<String> = (0..12).map(|i| format!("read /d{i}.tns")).collect();
+	assert_eq!(reads, arrived);
+	assert!(core.line.lock().unwrap().waiting.is_empty());
 }
 
 #[test]
