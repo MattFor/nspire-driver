@@ -319,9 +319,10 @@ fn own_reset_with_reenumeration_is_not_a_removal() {
 	h.ready(id);
 	let (opens, notes) = (h.usb.opens(), h.notes.all().len());
 	let mut c = nspired::Client::open(&h.socket(), &Selector::Any).unwrap();
-	// Unacknowledged frames break the link; nspire-link resets the device (which re-enumerates) and reconnects.
+	// Unacknowledged frames break the link (50 sends, nspire-link's limit); nspire-link resets the device (which
+	// re-enumerates) and reconnects.
 	sim.inject(Fault::WithholdAcks { count: 50 });
-	let _ = c.info();
+	assert!(c.info().is_err(), "the withheld ACKs must break the link");
 	sim.clear_faults();
 	let mut ok = false;
 	for _ in 0..5 {
