@@ -47,6 +47,8 @@
 - Ctrl+C or kill ends a program that waits on the mount, so the calculator is free for the next program.
 - Changes that could not be saved to the calculator (busy for 10 minutes, unplugged, or `nspired` stopped first)
   are kept in `~/.cache/nspire/unsaved/` instead of being lost.
+- The mount no longer sends a document again every second for up to 10 minutes when the calculator itself answers
+  busy. The save fails once and the changes go to `~/.cache/nspire/unsaved/`.
 - Many programs that read from the mount at once are served in the order they asked, and none fails because the
   others took long.
 - Copying a file out of the mount right after another program changed it no longer gives a short copy.

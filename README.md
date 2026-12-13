@@ -26,6 +26,8 @@ TI-Nspire is a trademark of Texas Instruments. This project is not affiliated wi
   calculator only. A transfer that stalls while the calculator is unplugged can hold TI's window until `nspired`
   reads again.
 - KDE's Dolphin shows the calculator as a plain folder, not under Devices.
+- Once TI's software is installed, Wine adds a second `.tns` type, and file managers then download every document
+  of a calculator folder they show. [docs/install.md](docs/install.md) says how to remove it.
 
 ## Requirements
 
