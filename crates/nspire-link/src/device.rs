@@ -72,6 +72,9 @@ const DIALOG_POLL: Duration = Duration::from_millis(60);
 const DIALOG_LOOKS: u32 = 10;
 /// Silence that ends the dismissal: a screenshot takes about 90 ms.
 const DIALOG_SILENCE: Duration = Duration::from_secs(2);
+/// Silence that ends an upload once its last chunk is out. The handheld then keeps the whole file, so a stop
+/// there would only leave its dialog open. Short, so that a stopped call still ends in time.
+const UPLOAD_END_SILENCE: Duration = Duration::from_secs(2);
 /// CX II extended device-info records may be unknown to other OS versions, which then never answer.
 const EXTENDED_TIMEOUT: Duration = Duration::from_millis(1500);
 /// No calculator folder holds this many entries; a device that keeps sending them is broken.
@@ -716,7 +719,8 @@ impl<T: Transport> Calculator for Device<T> {
 		}
 		let dismiss = self.dismissing();
 		let total = u64::from(size);
-		self.session(sid::FILE, |s| {
+		let mut caller = None;
+		let sent = self.session(sid::FILE, |s| {
 			s.send(request)?;
 			let ready = s.recv()?;
 			match (ready.as_slice(), status(&ready)) {
@@ -726,7 +730,17 @@ impl<T: Transport> Calculator for Device<T> {
 			}
 			progress(Progress { done: 0, total });
 			let mut done = 0u64;
-			for c in data.chunks(s.chunk()) {
+			let chunks = data.chunks(s.chunk());
+			let last = chunks.len().saturating_sub(1);
+			for (i, c) in chunks.enumerate() {
+				if i == last {
+					// From the last chunk on the handheld keeps the whole file: only silence may end the rest,
+					// its final status and the session's close.
+					caller = Some(
+						s.link
+							.set_cancel(Some(Arc::new(|quiet: Duration| quiet >= UPLOAD_END_SILENCE))),
+					);
+				}
 				let mut m = Vec::with_capacity(c.len() + 1);
 				m.push(file::CONTENTS);
 				m.extend_from_slice(c);
@@ -735,7 +749,11 @@ impl<T: Transport> Calculator for Device<T> {
 				progress(Progress { done, total });
 			}
 			s.expect_ok("write", path)
-		})?;
+		});
+		if let Some(cancel) = caller {
+			self.link.set_cancel(cancel);
+		}
+		sent?;
 		if dismiss {
 			self.dismiss_dialog();
 		}

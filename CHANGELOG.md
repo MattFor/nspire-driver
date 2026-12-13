@@ -53,6 +53,8 @@
   others took long.
 - Copying a file out of the mount right after another program changed it no longer gives a short copy.
 - The transfer dialog on the handheld is closed even when the transfer's program stops right after it.
+- A program that stops while it sends a document no longer leaves the "Document Received" dialog open. The
+  calculator keeps the whole document then, so the send now ends normally.
 - TI's software under Wine: the bridge never signals an event the program already closed and never passes a stale
   pointer, and it refuses a request when all its tags are in use.
 - `nspired` logs its stop once, and no `statx` warning for each mounted calculator.

@@ -204,6 +204,7 @@ pub(crate) struct Device {
 	timestamps: Timestamps,
 	boot_at: Duration,
 	pub(crate) os_refusal: Option<u8>,
+	pub(crate) put_latency: Duration,
 	pub(crate) installed: Vec<Vec<u8>>,
 	pub(crate) faults: Faults,
 	pub(crate) rng: Rng,
@@ -273,6 +274,7 @@ impl Device {
 			timestamps: Timestamps::SinceReboot(3600),
 			boot_at: Duration::ZERO,
 			os_refusal: None,
+			put_latency: RESPONSE_LATENCY,
 			installed: Vec::new(),
 			faults: Faults::default(),
 			rng: Rng::new(0x6E73_7069_7265),
@@ -994,6 +996,12 @@ impl SimCalculator {
 	/// anti-downgrade); `None` accepts them.
 	pub fn set_os_install_refusal(&self, code: Option<u8>) {
 		self.lock().os_refusal = code;
+	}
+
+	/// Time from an upload's last data to its final status, while the handheld stores the document. The
+	/// transfer dialog follows the status, as on the handheld. Default 10 ms.
+	pub fn set_put_latency(&self, latency: Duration) {
+		self.lock().put_latency = latency;
 	}
 
 	// ----- state -----

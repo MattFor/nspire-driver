@@ -498,7 +498,7 @@ impl Device {
 			return;
 		}
 		if complete {
-			self.finish_put(req, RESPONSE_LATENCY);
+			self.finish_put(req, self.put_latency);
 		}
 	}
 

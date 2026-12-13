@@ -557,6 +557,89 @@ fn a_stop_after_a_transfer_still_closes_its_dialog() {
 	assert!(dev.list_dir("/").is_err(), "the caller's check holds again");
 }
 
+/// A stop that comes while an upload's data flows: once every chunk is out the handheld keeps the whole file,
+/// so the upload ends with its final status and its dialog is closed, not left open for the caller's next keys.
+#[test]
+fn a_stop_during_an_upload_lets_it_finish() {
+	let (sim, dev) = connect(Model::NspireCx2TCas.profile());
+	drop(dev);
+	let mut dev = Device::connect_with(
+		sim.reopen().unwrap(),
+		Options {
+			dismiss_dialogs: true,
+			..opts()
+		},
+	)
+	.unwrap();
+	// The handheld answers the end of an upload later than one stop poll.
+	sim.set_put_latency(Duration::from_secs(1));
+	let stop = Arc::new(AtomicBool::new(false));
+	let check = Arc::clone(&stop);
+	dev.set_cancel(Some(Arc::new(move |_| check.load(Ordering::Relaxed))));
+	let flowing = Arc::clone(&stop);
+	dev.write_file("/b.tns", &data(4000), &mut |p| {
+		if p.done == 0 {
+			flowing.store(true, Ordering::Relaxed);
+		}
+	})
+	.unwrap();
+	sim.advance(Duration::from_secs(1));
+	assert_eq!(sim.file("/b.tns"), Some(data(4000)));
+	assert_eq!(sim.dialog(), None);
+	assert_eq!(sim.keys(), vec![keys::ESC]);
+	assert!(dev.list_dir("/").is_err(), "the caller's check holds again");
+}
+
+/// A stopped upload whose final status never comes still ends on silence, not after TI's 62 s.
+#[test]
+fn a_stopped_upload_without_its_final_status_ends_on_silence() {
+	let (sim, mut dev) = connect(Model::NspireCx2TCas.profile());
+	sim.set_put_latency(Duration::from_secs(50));
+	let stop = Arc::new(AtomicBool::new(false));
+	let check = Arc::clone(&stop);
+	dev.set_cancel(Some(Arc::new(move |_| check.load(Ordering::Relaxed))));
+	let flowing = Arc::clone(&stop);
+	let start = sim.now();
+	let e = dev
+		.write_file("/b.tns", &data(4000), &mut |p| {
+			if p.done == 0 {
+				flowing.store(true, Ordering::Relaxed);
+			}
+		})
+		.unwrap_err();
+	assert!(
+		matches!(&e, Error::Transport(TransportError::Io(m)) if m.contains("cancelled")),
+		"{e}"
+	);
+	let waited = sim.now() - start;
+	assert!(
+		(Duration::from_secs(2)..Duration::from_secs(4)).contains(&waited),
+		"waited {waited:?}"
+	);
+}
+
+/// The slow answer can also be the ACK of the last chunk; a stop there lets the upload finish as well.
+#[test]
+fn a_stop_while_the_last_chunk_waits_for_its_ack_lets_the_upload_finish() {
+	let (sim, mut dev) = connect(Model::NspireCx2TCas.profile());
+	let stop = Arc::new(AtomicBool::new(false));
+	let check = Arc::clone(&stop);
+	dev.set_cancel(Some(Arc::new(move |_| check.load(Ordering::Relaxed))));
+	let (flowing, arm) = (Arc::clone(&stop), sim.clone());
+	// One chunk, so the first ACK is the last.
+	dev.write_file("/b.tns", &data(200), &mut |p| {
+		if p.done == 0 {
+			arm.inject(Fault::DelayAcks {
+				delay: Duration::from_secs(1),
+				count: 1,
+			});
+			flowing.store(true, Ordering::Relaxed);
+		}
+	})
+	.unwrap();
+	assert_eq!(sim.file("/b.tns"), Some(data(200)));
+}
+
 #[test]
 fn reconnect_after_reopen_and_restart() {
 	let (sim, mut dev) = connect(Model::NspireCx2TCas.profile());
