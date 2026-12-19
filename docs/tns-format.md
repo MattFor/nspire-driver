@@ -966,9 +966,9 @@ Also `tb:color` (cell colours) **[files]**. A bound column may have no cells: it
 **[files]**.
 
 **Widget.** `wdgt type="tabulator" ver="1.0"`, prefix `tb`. Children in order: `mFlags`, `value` 2, `cry`, `legal`,
-`schk`, `guid`, `showingLnS`, `table`, `color`, `functiontable` **[files]**. `table` holds `rowHeights` (empty in
-every sample) and `columns`, which always holds 26 `column` elements, A to Z, also when most are empty
-**[files]**.
+`schk`, `guid`, `showingLnS`, `table`, `color`, `functiontable` **[files]**. `table` holds `rowHeights` (empty
+unless a row was resized, below) and `columns`, which always holds 26 `column` elements, A to Z, also when most
+are empty **[files]**.
 
 **A new page [TI].**
 
@@ -1034,6 +1034,60 @@ the private-use glyphs U+F003 and U+F043 for x̄ and ₙ. D becomes a formula co
 Stat1.` with `="One-Variable Statistics"` in row 1 and the values `=3.` to `=10.` below it. `sym` gets every
 `stat.*` variable and a `stat1.*` copy of each. A regression's `Resid` row holds the whole residual list as one
 string cell (`="{−0.314…,…}"`), taken from `stat.values` **[TI]**.
+
+**Distributions and Draw [TI].**
+
+- A distribution from the Statistics menu goes into the cell as TI writes it, lower case, with an ASCII `-` before
+  `∞`: `=normcdf(-∞,1,0,1)` / `0.84134474043687`, `=normcdf(1,2,2,0.5)`, `=tpdf(0.5,3)`, `=χ²cdf(1,4,3)` (χ²
+  kept). The eight Pdf and Cdf forms store the cell at OK. Inverse Normal and Binomial Pdf use the Calculator's
+  form: OK types the command into the cell editor, and Enter stores `=invnorm(0.975,0,1)` / `1.9599639859915` or
+  `=binompdf(10,0.5,3)` / `0.1171875`.
+- Draw (`Shade area` on a Cdf, `Plot pdf` on a Pdf, `Shade P Value` on a test; the box starts unchecked) adds a
+  link block. In a cell it follows `<tb:data>`; in a formula column it comes before `<tb:formula>`:
+  `<tb:dnsLink><tb:functionName>normCdf</tb:functionName><tb:symbolNames> zzz_p1 zzz_p2 zzz_p3
+  zzz_p4</tb:symbolNames><tb:paramValues> 0 1 0 1</tb:paramValues><tb:numberOfParams>4</tb:numberOfParams>
+  <tb:statIndex>37</tb:statIndex><tb:stat>0</tb:stat></tb:dnsLink>`. Each text value starts with a space, and
+  `functionName` is TI's mixed-case name.
+- The `symbolNames` are new problem variables (`sym`, `t="6"`) that hold the parameters. Their numbers go on from
+  the problem's last `zzz_pN`. A Pdf's x value is in `paramValues` but gets no variable (`normPdf`: ` zzz_p5
+  zzz_p6`, ` 0.5 0 1`, 3 parameters). A test's variables hold evaluated values: `a[]` is stored as `{1,2,3}`.
+- `statIndex` follows the Calculator's Statistics menu: 15 calculations (0 to 14), 13 tests from z Test 15, 8
+  intervals from 28, distributions from Normal Pdf 36. Seen: z Test 15, t Test 16, Normal Pdf 36, Normal Cdf 37,
+  t Pdf 39, χ² Cdf 43. By that order **[inferred]**: Inverse Normal 38, t Cdf 40, Inverse t 41, χ² Pdf 42, Inverse
+  χ² 44, Binomial 45 to 48, F Pdf 49, F Cdf 50; 2-Sample z Test 17, 2-Sample t Test 18, 1-Prop z Test 19, 2-Prop z
+  Test 20, χ² GOF 21, 2-Sample F Test 23.
+- Each Draw adds a `TI.DataGrapher` pane (`PlotType galileoType="4"`, `mFlags` 3072) after the Lists widget, in
+  Draw order. One pane: `card clay="1"`, `h1` `h2` 10000, `w1` `w2` 5000 (Lists left). Two: `clay="6"`, `h1` 10000,
+  `h2` 5000 (the new pane bottom right). Three: `clay="7"`, all four 5000 (the third bottom left). A fourth Draw
+  adds a page after it (`clay="0"`) that holds only the new pane (`dg:Height` 212, `Width` 318) and shows it.
+  TI writes each pane's own `Height`, `Width` and plot rectangles (a half-width pane has `Width` 158). One undo
+  after the fourth Draw takes back only the cell; the new page and its variables stay.
+- A distribution pane holds one `PlotElement ElementType="Function"`: `FunctionType value="8"` `StatFunction`, a
+  `FunctionSubType` such as `14` `Auto_Normal_PDF`, `Expression` `normPdf(zzz_dummy,zzz_p3(),zzz_p4())` (also
+  `tPdf(zzz_dummy,zzz_p9())`, `χ²Pdf(zzz_dummy,zzz_p12())`), `IndependentVar` `zzz_dummy`, `AutoLaunchVars` the
+  same variables and `TextLine1` `normPdf(x, 0, 1)`, with a thin space U+2009 after each comma. `Caption` is a
+  space. A Cdf pane draws the Pdf with a `ShadedRegion`: `RegionEdge1` and `RegionEdge2` the bounds, `IsCDF` 1,
+  `LowerBoundStr` and `UpperBoundStr` their variables, `ShadedColor` 12632512. The plot shows `Area: .539788`
+  (six significant digits, not stored).
+- A test pane: `FunctionType value="9"` `TestFunction`, `FunctionSubType` 18 `zTest_1Sample` or 19
+  `tTest_1Sample`, `Expression` `zTest zzz_p7(),zzz_p8(),zzz_p9(),zzz_p10(),zzz_p11()`, `Hypothesis` the last
+  variable, `TextLine1` `z = 2.2361`, `TextLine2` `PVal = 0.0253`, no `ShadedRegion`. The plot shades both tails.
+- `FunctionSubType` values, read from TI's code **[TI]**: 13 Normal_PDF, 14 Auto_Normal_PDF, 15 Auto_t_PDF,
+  16 Auto_chi2_PDF, 17 Auto_F_PDF, 18 zTest_1Sample, 19 tTest_1Sample, 20 zTest_2Sample, 21 tTest_2Sample,
+  22 zTest_1Proportion, 23 zTest_2Proportion, 24 chi2Test_GoodnessOfFit, 25 FTest_2Sample, 26 NormalQuantile.
+- Windows: normal μ ± 3.5σ, t −5 to 5 (df 3), χ² 0 to 15.6969 (df 3), z −3 to 3; y from 0 to 1.2 × the curve's top
+  (z Test 0 to 0.5). The x label is `x` (`LabelMode` 2), `z` (3), `t` (4) or `χ²` (5, text `Chi2`); y is `Density`
+  (1). The t and χ² rules rest on one sample each.
+
+**Row height [TI].** Actions ▸ Resize ▸ Resize Row Height stores
+`<tb:rowHeights><tb:rowHeight><tb:id>2</tb:id><tb:height>108</tb:height></tb:rowHeight></tb:rowHeights>` first in
+`tb:table`, before `tb:columns`; row 2 then shows about twice as high. The default height and the step of one key
+press are not known.
+
+**Table mode [TI].** Table ▸ Switch to Table sets `showingLnS` 0 and shows the page's function table. It switches
+also when the problem has no function, after a notice. Picking `f1` in an empty column's head stores the
+dependent column `<tb:formula>f1(x):=x*x</tb:formula>` and adds an empty dependent column, as the Graphs split
+table writes. Switching back sets `showingLnS` 1 and keeps the cells, the row heights and the function table.
 
 **Colour [files].** `tb:color version="2.0"` holds `tb:columns`, 52 hex digits, and on one page `tb:cells`, base64
 of 1041 zero bytes. One page has `F886` followed by zeros; the layout is not decoded.
@@ -1213,7 +1267,19 @@ The other Analyze Graph items:
   `x^(2)+y^(2)=9`), a `graph_r` and a `label` `lbl_gr` (`eqnm` 1, `chrs` the relation). `graph_r` holds `graph_rg`
   (`step` π/24, `nmpt` 49), `rllb` rel1, `rlst` the relation, `rlfl` 1, `arls` 255, `rlmp` 0, empty `clab`, `cful`
   (`cir_center(0,0,3)`: TI saw a circle), `lbpf` 1, `cnct` 0, `expr`, empty `pref`, `type` 0, `alco`, `afco`
-  268435199, `apst` 0, `apth` 0, `asho` 1, `alas` 2, `adsc` 0, `alps` 0.
+  268435199, `apst` 0, `apth` 0, `asho` 1, `alas` 2, `adsc` 0, `alps` 0. `sym` gets `rel1` (`t="6"`, `<p>x,y</p>`).
+- Inequality `y>x^2` (rel2, red): `expression` `xtpe` 3, `relv` `x^(2)`; `graph_r` `step` 0.4, `rlfl` 7, `cful`
+  `par_vtx_x(1,0,0)`, `type` 2, `afco` the colour. TI shades the region above in the colour lightened, draws a
+  dotted boundary and labels it `y>x²`.
+- TI's other forms: `x*y<1` has `rlfl` 3, `type` 0, `cful` `con_gen(0,1,0,0,0,−1)`, `step` 0.0984305877628;
+  `y≥x` has `rlfl` 15, `type` 4, `expr` x, `cful` `lin_expr3(−1,1,0)`; `y≤1` has `rlfl` 7, `type` 3, `expr` 1,
+  `cful` `lin_expr1(0,1)`. Relations take the colours blue, red, black, magenta and green in turn. A strict
+  boundary (`<`, `>`) is dotted, `≤` and `≥` solid, and overlapping regions mix their colours. TI classifies a
+  relation as it is entered (`cful` holds a circle's centre and radius or a parabola's vertex).
+- A general form also opens: `xtpe` 4, `relv` and `rlst` the whole relation, empty `cful`, `type` 0, `rlfl` 1 for
+  `=` and 7 for an inequality. TI draws `x^2+y^2=9` and `y>x^2` written so, without a message, and classifies them
+  again on save: the circle gets `cful` `cir_center(0,0,3)` and `step` π/24, the inequality `expr` `x^(2)`, `type`
+  2 and `step` 0.4. Not seen: TI opening this form for `<`, `≤`, `≥` or for a relation such as `x*y<1`.
 - Sequence `u1(n)=10.9*u1(n-1)`, initial term 10: an `expression` (`prms` n, `lbl` u1), a `graphseq`, a `label`
   `lbl_gseq` (`n` 1) and a `point` `pton_gseq_it` (`n` 1, `xit` 1, `yit` 10, `dof` 0, `iniv` `*`, `acol` 98304).
   `graphseq_e` has `step` 1, `nmpt` 100, `nmin` 1, `nmax` 99, `nini` 1, `inis` 10, `iniv` `1+1`; then `exp1`,
@@ -1224,8 +1290,20 @@ The other Analyze Graph items:
   empty ones, a `systexpression` `DE1` of all eight (`stat` 73744), a `diffeqfoc` (`par` the axes and DE1, `lbl`
   de1_1), and four `graphdfq` (`obj_seq` `i` 0 to 3, `dfqn` DE1, `dsln` 1 to 4, own colours), each with a `label`
   `lbl_gdfq` and a hidden `point` `pton_gdfq_it`. `sym` `de1` holds the settings in `<x>`.
-- A scatter plot is TI's own form only (Getting Started): a `systexpression` `s1` over two `expression`s that
-  name the lists, a `scatter_plot` with `scat_s`, and a label `(xcoord,ycoord)`.
+- A scatter plot is five objects. Two `expression`s name the lists (`expr`, `relv` and `lbl` the list name, empty
+  `prms`, `xtpe` 0, `acol` 65536, `stat` 73744). A `systexpression` has `par` both, empty `r_systexpr`, `lbl` `s1`
+  and `stat` 16. The `scatter_plot` has `par` the systexpression, then the axes (the reverse of `graphp`), and
+  `scat_s` with `z` 0, `acol` the colour, `asho`, `adst` 0, `ansy` 0, `adcn` 0, `apac` (sixteen `-1`, each with
+  a trailing space), empty `lbl` and `stat` 0. A `label` has `par` the plot, `lbl_sp` with `t` `dx` `dy` `pset`,
+  `chrs` `1 1 3 0 0 0 (xcoord,ycoord)` and `atco` the colour. `s1` gets no `sym` entry; the lists are ordinary
+  list variables.
+- TI's scatter entry (`s2`, with `x←` over `y←`) writes the same five objects, ids next free, x before y. The second
+  plot's colour is `16646144` (`FE0000`), and its label is shown: `asho` 1, `lbl_sp` `t` 2, `chrs` `(ys,xs)`. TI
+  fills `ToolScatterPlotGrapher/shs` with `*s1**s2*` and sets `ToolGrapher/vis` 0; with the scatter entry line
+  shown, `ToolScatterPlotGrapher/vis` is 1. Each entry type keeps its own `vis`. TI draws a new scatter label at
+  the third dot, its left edge at the dot, bold, in the plot's colour.
+- TI opens a scatter plot written with `lbl_sp` `t` 0 and keeps its five objects on save. Not seen: the default
+  marker, Zoom – Data's margin and `aazm` after it.
 
 **Attributes and the View menu [TI].**
 
@@ -1246,6 +1324,13 @@ widget `type="tabulator"` (namespace `urn:tabulator`) follows the Graphs widget,
 half the width. A second Ctrl+T joins the page again. TI's own split page writes the column formula as
 `f1(x):=sin(x)`; when TI saves a split page another program wrote, it writes `=f1(x):=sin(x)` and sets the
 independent column's `nvColumnWidth` from 45 to 50. A reader must take both forms.
+
+TI ties the table to its graph with a `variant` pair: `gg:variant` right after `gg:value` in the Graphs widget and
+`tb:variant` right after `tb:value` in the table, the same number (the Unix time of the split). With the pair,
+Ctrl+T on the graph removes the table and the table pane's Table menu starts with Remove Table; after Remove Table
+the graph keeps its `gg:variant`. Without the pair that item is Switch to Lists & Spreadsheet, and Ctrl+T on the
+graph adds a second table (`clay` 6, `h2` 5000). The saved `defaultIndependantStartValue` follows the table's
+scroll: `0.0`, then `12.` and `13.` (whole numbers with a trailing point).
 
 **Round trips [TI].** TI opened Graphs pages written by Nspire Desktop (eight functions; a ±2π by −3…10 window with
 one function hidden; a Calculator page with `a:=2` and a Graphs page with f2 = a·x) without a message and drew
@@ -1352,6 +1437,11 @@ fields; the common tail left out):
   between them: a parent always comes before its child.
 - View ▸ Show Analytic Window: `ToolGrapher/vis` 1 and `mode` 0; Hide Analytic Window sets them back to 0 and 2.
   View ▸ Hide Scale: `ToolScale/vis` 0. A Geometry Trace is not saved.
+- Not seen on a `mode` 0 page, so Nspire Desktop writes the Graphs page's forms there **[inferred]**: Enter in the
+  entry line writes the function and `ToolGrapher/vis` 0 as on a Graphs page, with `mode` kept 0; Hide Axes, Hide
+  Axes End Values and Grid write `axes_system` `asho` and `aalh` and `grid` `agst`, `asho` and `stat`.
+- An `area_e` text's `t` fits −tan(E/2) of the nearest point of the ellipse, E its eccentric angle, on the one
+  sample seen **[inferred]**.
 - Also saved by TI: `vector` `vector_pp` (two points, fields as a segment), `circle` `circle_pp` (centre, a point
   on it), `line` `paraline_lp` (a line, a point), `line` `perpbis_s` (a segment), `line` `anglebis_ppp` (three
   points, the vertex in the middle), `point` `midpt_s` (a segment; `x` `y` cached), `number` `slope_l` (a line),
@@ -1500,14 +1590,19 @@ are the last children of `PlotInstance`.
   (`1 0 0 0` for a movable line, `0 7 1 1` for the first fit), and the residual range with margins. The plot
   rectangle and the horizontal axis move up; the residual plot is drawn below them.
 - Plot Value `3`: `PlotElement ElementType="value"`, `FunctionType` 4, empty `Association`, `Expression` `v1 := 3`,
-  `TextLine1` `v1:=3.`, `TextFixed` 0. The problem gets `v1` = `3.`.
+  `Orientation` horizontal, `TextDisplay` 195/40/238/61 (left, top, right, bottom), `TextLine1` `v1:=3.`,
+  `TextEditable` 1, then `TextFixed` 0, `DrawSquares` 0, `ColorPlotLine` 65536. The problem gets `v1` = `3.`. TI
+  adds three `D2EditorVtbl`.
 - Plot Function `x+1`: `PlotElement ElementType="Function"`, `FunctionType` 6, `Expression` `f1(x) := x+1`,
-  `IndependentVar` x, `TextLine1` `f1(x):=x+1`. The problem gets `f1`. Remove takes off the `PlotElement` and keeps
-  `f1`.
+  `IndependentVar` x, `TextDisplay` 185/80/254/101, `TextLine1` `f1(x):=x+1`. The problem gets `f1`. A residual
+  plot's `ResidualTarget` moves to the function: `movableIndex="0" functionType="6" functionSubType="0"
+  functionIndex="1"`, `functionIndex` being the 1-based place among the elements of that type. Remove takes off the
+  `PlotElement`, keeps `f1` and sets `ResidualTarget` back to the line.
 - `FunctionType` values: XYMovable 0, LstSqrLine 1, XMovable 2, YMovable 3, UserValue 4, StatValue 5,
   UserFunction 6, RegressionFunction 7, StatFunction 8, TestFunction 9, QuantileFunction 11.
 
-Not observed yet: window settings.
+Not observed yet: window settings, the window after Bin Settings ▸ Equal Bin Width, and Show All Labels on: TI
+wrote only `allLabelsShowing` 0, and Nspire Desktop writes 1 for it **[inferred]**.
 
 ### 7.9 Question (`TI.QuestionApp`)
 
