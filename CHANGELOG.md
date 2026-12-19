@@ -25,8 +25,8 @@
   and device lists answer at once while a transfer runs.
 - Closing a program (Ctrl+C, a closed window, a cancelled call) ends its request in `nspired` at once. The
   calculator is ready for the next request then, except after a download: it finishes that transfer first.
-- `nspired` stops after five failed tries to open a calculator, about 30 s, and asks to plug it in again. Before,
-  it reset the calculator's USB port without end.
+- A calculator that keeps failing to connect no longer gets its USB port reset without end: after five tries,
+  about 30 s, `nspired` asks to plug it in again.
 - `nspire` says `still waiting for the calculator (Ctrl+C stops)` when a command waits more than 5 s.
 - Writing a document named `Exit Test Mode.tns` fails as not allowed (CLI kind `not_allowed`), not as refused by
   the calculator.
