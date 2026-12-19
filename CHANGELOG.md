@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `nix profile install github:MattFor/nspire-driver` works: the flake has a lock file and the package finds its
+  build.
+
 ## [1.0.0] - 18:09 CET 19-12-2026
 
 ### Added
