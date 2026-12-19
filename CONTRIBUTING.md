@@ -52,6 +52,9 @@ cargo semver-checks --workspace --exclude nspire-cli --release-type minor
 
 `release.yml` runs the same check and stops the release when it fails.
 
+To rehearse a release, run `release.yml` by hand (Actions ▸ Release ▸ Run workflow): it builds every leg and
+publishes nothing.
+
 ## Hardware tests
 
 Each crate that talks to a calculator has a `tests/hardware.rs`, ignored by default:
