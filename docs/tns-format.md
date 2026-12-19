@@ -1040,7 +1040,9 @@ of 1041 zero bytes. One page has `F886` followed by zeros; the layout is not dec
 
 **Round trip [TI].** TI opened and saved a page written by Nspire Desktop (a named column with a `_` gap, a
 formula column with `=v` and `_` cells, `=a1*2`, `2+3`, `"abc"`, `−5`, width 100, an inserted column) with every
-field kept. Its one change: the function table's independent column, `nvColumnWidth` 45 becomes 50.
+field kept. Its one change: the function table's independent column, `nvColumnWidth` 45 becomes 50. On a page
+with One-Variable Statistics output and a Data & Statistics pane, TI also sorted `sym` by name, added a function
+`stat.stat` (`t="6"`), and set the dependent column's `columnWidthNative` from 234 to 74.
 
 ### 7.7 Graphs & Geometry (`TI.GeoGrapher`)
 
@@ -1062,6 +1064,9 @@ Graph items, and a new Geometry page with points and a circle.
 - `fig` holds `ver` 10, `objs` (the construction), `tool` (one element per tool, see below), then page fields:
   `anim`, `w` 100, `h` 100, `vpx`, `vpy`, `geos` 1, `geou` cm, `mode` (1 Graphs, 2 Geometry), `trst`, `trmd`,
   `trpi`, `trcm`, `bkgp`, `gcid`, `scle`, `rscl`, `dpik`, `qmax`, `prek`, `aspa`, `aspp`, `aspo`, `afsh`, `acod`.
+- `trst` is the Trace Step and `trmd` its source: Automatic is `trst` −1 (U+2212) with `trmd` 0, a step typed in
+  Trace ▸ Trace Step is that step with `trmd` 1 (`0.25`), and Zoom – Decimal writes `0.1` with `trmd` 2. Zoom –
+  Standard after Zoom – Decimal brings back the typed step, which TI keeps in memory, not in the file.
 - `gcid` is the colour index (0 to 6) of the last function added, `-1` on a new page. It is the only number in the
   widget written with ASCII `-`; every other negative number uses U+2212 **[TI]**.
 - Numbers in the construction have at most 13 decimals, trailing zeros dropped (`6.6666666666667`,
@@ -1347,6 +1352,12 @@ fields; the common tail left out):
   between them: a parent always comes before its child.
 - View ▸ Show Analytic Window: `ToolGrapher/vis` 1 and `mode` 0; Hide Analytic Window sets them back to 0 and 2.
   View ▸ Hide Scale: `ToolScale/vis` 0. A Geometry Trace is not saved.
+- TI's constructor table also names, with fields not yet seen in a saved document: `pton_a`, `pton_arc`,
+  `pton_side`, `pton_locp`, `midpt_s`, `midpt_pp`, `vector_pp`, `paraline_lp`, `perpbis_s`, `perpbis_pp`,
+  `anglebis_ppp`, `circle_pp`, `circle_pr`, `compass_ppp`, `length_c`, `length_ca`, `length_pl`, `length_pc`,
+  `length_ppol`, `area_c`, `slope_l`, `angle_ppp`, `arcofa`, `locus_o`, `meastr_v`, `meastr_c`, `meastr_a`,
+  `meastr_pol`, `transl_vo`, `transl_ppo`, `rot_pppo`, and the labels `lbl_l`, `lbl_c`, `lbl_a`, `lbl_ca`,
+  `lbl_pol` **[TI]** (static reading).
 
 ### 7.8 Data & Statistics (`TI.DataGrapher`)
 
@@ -1389,8 +1400,10 @@ shows the case plot: one dot per case, with `Caption` set to a list name and tha
 - `DG_DATASRC` holds one `DG_ATTRIBUTE` per list the page has used: `AttrName`, then for a string list one `Color
   value="RGB"` per category in order of first appearance (text = the category), for a numeric list one empty
   `Color value="2003455"`.
-- Category colours in order: 2003455 (`0x1E91FF`), 16751155 (`0xFF9933`), 33024 (`0x008100`). Data points are
-  drawn in `0x1E91FF` with a black edge.
+- Categories sort by name. Their colours in that order: 2003455 (`0x1E91FF`), 16751155 (`0xFF9A33`), 33024
+  (`0x008100`), 16711936 (`0xFF0100`), 16776704 (`0xFFFE00`), 16712191 (`0xFF01FF`), 511 (`0x0001FF`); the eighth
+  is not known. Data points are drawn in `0x1E91FF` with a black edge.
+- `Caption` of every page is the problem's string list, also on pages that plot other lists.
 - A list on the x axis: `XAttr intPlace="1" place="XAxis" intRole="1" role="PrimaryNumeric"` with the list name as
   text, after `right` of `DG_GRAPH`. A string list on the y axis of a numeric plot splits it by category: `YAttr
   intPlace="2" place="YAxis" intRole="6" role="SplitNominal"` after `XAttr`. The axis gets `Label` = the list name.
@@ -1457,7 +1470,8 @@ normal probability) without a message, drew the same plots, and kept every field
   axis a frequency axis with `Label` Frequency), Pie Chart 9.
 
 **Analyses [TI].** `DG_PLOT` holds them in this order: `ShowMoveableLine`, every `PlotLine`, every `PlotElement`,
-`ResidualTarget` with `ResidualAxisMin` and `ResidualAxisMax`, `LineBetweenPoints`, `PlotInstance`.
+`LineBetweenPoints`, `PlotInstance`. A residual plot's `ResidualTarget`, `ResidualAxisMin` and `ResidualAxisMax`
+are the last children of `PlotInstance`.
 
 - Movable line: `ShowMoveableLine` 1 and a `PlotLine type="Movable"` with `SymName` (the first free `mN` of the
   problem), `LineEquation` `m1(x) := 1.8055555556*x -1.4305555556` (ten decimals; a positive intercept is
@@ -1512,8 +1526,8 @@ Element tree as TI's serializer writes it **[TI]** (static reading):
 Saved form after TI 6.3 opened and saved a Question page **[TI]**:
 
 - Widget children before `qn:ques`: `qn:mFlags` 0, `qn:value` 7, `qn:cry` 0, `qn:legal` none, `qn:schk`,
-  `qn:guid` (32 upper-case hex digits). `qn:schk` is `true` when `Document.xml/settings/assessmentMode` is 1
-  (self-check), `false` when it is 0. TI rewrites each r2dtotree with a formatManager.
+  `qn:guid` (32 upper-case hex digits). `qn:schk` is `true` when `Document.xml/settings/assessmentMode` is 1,
+  `false` when it is 0. TI rewrites each r2dtotree with a formatManager.
 - The response is in `qn:frsp` and in hidden variables of the problem (`f="256"`, `c="0"`). TI writes them on
   save, also for a question with no answer. A name is `q`, the first 15 digits of the GUID, `.q`, 8 hex digits
   and a suffix: lower case in `sym`, upper case in `vinfo`. `qn:lnam` is that name with suffix `_l0`; `qn:ouid` is
@@ -1555,7 +1569,7 @@ Saved form after TI 6.3 opened and saved a Question page **[TI]**:
 
 A widget is an ordinary one-page document saved in `/MyWidgets`; TI's Stopwatch is a single `TI.ScriptApp`
 page, version `0600` **[files]**. Insert ▸ Widget puts page 1 of the widget document after the current page; the
-copy gets a new `sc:guid`, and `sc:schk` follows the document it goes into **[TI]**.
+copy gets a new `sc:guid`. In a self-check document its `sc:schk` was `true`; the Stopwatch stores `false` **[TI]**.
 
 ### 7.12 Images
 
