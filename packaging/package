@@ -1,0 +1,82 @@
+#!/bin/sh
+# Wraps built nspire and nspired in a .deb and an .rpm. The release builds them from the static musl programs, so
+# one package of each kind installs on every Debian, Ubuntu, Fedora and openSUSE release.
+#
+#   packaging/package BINDIR OUT [deb|rpm]...   needs dpkg-deb, and rpmbuild for the .rpm
+set -eu
+[ $# -ge 2 ] || {
+    echo "usage: $0 BINDIR OUT [deb|rpm]..." >&2
+    exit 2
+}
+bin=$(cd "$1" && pwd)
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+shift 2
+[ $# -gt 0 ] || set -- deb rpm
+cd "$(dirname "$0")/.."
+version=$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+case $(file -b "$bin/nspired") in
+    *x86-64*) deb_arch=amd64 rpm_arch=x86_64 ;;
+    *aarch64*) deb_arch=arm64 rpm_arch=aarch64 ;;
+    *)
+        echo "package: unknown architecture of $bin/nspired" >&2
+        exit 1
+        ;;
+esac
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+summary='Plug-and-play support for TI-Nspire calculators'
+# Lines under 80 characters, as Debian's control files want them.
+description='Mounts TI-Nspire handhelds in the file manager, shares them with other
+programs and gives a command-line tool for files, screen captures, keys,
+backups and OS updates. TI-Nspire is a trademark of Texas Instruments; this
+project is not affiliated with or endorsed by TI.'
+
+for kind; do
+    root=$work/$kind
+    packaging/stage "$root" /usr "$bin"
+    case $kind in
+        deb)
+            install -Dm644 LICENSE "$root/usr/share/doc/nspire-driver/copyright"
+            mkdir -p "$root/DEBIAN"
+            echo /etc/xdg/autostart/nspired.desktop >"$root/DEBIAN/conffiles"
+            {
+                printf 'Package: nspire-driver\nVersion: %s-1\nArchitecture: %s\n' "$version" "$deb_arch"
+                printf 'Maintainer: MattFor <mattfor@relaxy.xyz>\nDepends: fuse3\nRecommends: shared-mime-info\n'
+                printf 'Section: utils\nPriority: optional\nHomepage: https://github.com/MattFor/nspire-driver\n'
+                printf 'Description: %s\n' "$summary"
+                printf '%s\n' "$description" | sed 's/^/ /'
+            } >"$root/DEBIAN/control"
+            dpkg-deb --root-owner-group -Zxz --build "$root" "$out/nspire-driver_${version}-1_$deb_arch.deb"
+            ;;
+        rpm)
+            (cd "$root" && find . ! -type d | sed 's|^\.||' | sort) >"$work/files"
+            # rpmbuild compresses man pages after the list is made.
+            sed -i -e 's|^/etc/.*|%config(noreplace) &|' -e 's|^/usr/share/man/.*|&*|' "$work/files"
+            cat >"$work/nspire-driver.spec" <<SPEC
+Name: nspire-driver
+Version: $version
+Release: 1
+Summary: $summary
+License: MIT
+URL: https://github.com/MattFor/nspire-driver
+Requires: fuse3
+Recommends: shared-mime-info
+%description
+$description
+%install
+cp -a $root/. %{buildroot}/
+%files -f $work/files
+%license LICENSE
+SPEC
+            rpmbuild -bb --target "$rpm_arch" --define "_topdir $work/rpmbuild" --define "_rpmdir $out" \
+                --define "_build_id_links none" --define "_sourcedir $PWD" --define "_builddir $PWD" \
+                --define '_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm' \
+                "$work/nspire-driver.spec"
+            ;;
+        *)
+            echo "package: unknown kind $kind" >&2
+            exit 2
+            ;;
+    esac
+done

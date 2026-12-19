@@ -14,27 +14,15 @@ homepage="https://github.com/MattFor/nspire-driver"
 distfiles="https://github.com/MattFor/nspire-driver/archive/refs/tags/v${version}.tar.gz"
 checksum=0000000000000000000000000000000000000000000000000000000000000000
 
+# The other files come from packaging/stage, as in every package of the driver.
 post_install() {
 	cargo auditable install --target ${RUST_TARGET} --root="${DESTDIR}/usr" \
 		--offline --locked --path crates/nspired
 	rm -f "${DESTDIR}"/usr/.crates.toml "${DESTDIR}"/usr/.crates2.json
-
-	vinstall packaging/udev/70-ti-nspire.rules 644 usr/lib/udev/rules.d
-	vinstall packaging/mime/nspire-driver.xml 644 usr/share/mime/packages
-	sed 's|@BINDIR@|/usr/bin|g' packaging/autostart/nspired.desktop >nspired.desktop
-	vinstall nspired.desktop 644 etc/xdg/autostart
-
-	# The built nspire writes its own completions and man pages; a cross build cannot run it.
-	if [ -z "$CROSS_BUILD" ]; then
-		for shell in bash zsh fish; do
-			"${DESTDIR}/usr/bin/nspire" completions ${shell} >nspire.${shell}
-			vcompletion nspire.${shell} ${shell} nspire
-		done
-		mkdir -p man
-		"${DESTDIR}/usr/bin/nspire" man --dir man
-		for page in man/*.1; do
-			vman ${page}
-		done
-	fi
+	mkdir -p stage-bin
+	cp "${DESTDIR}/usr/bin/nspire" "${DESTDIR}/usr/bin/nspired" stage-bin/
+	packaging/stage "${DESTDIR}" /usr stage-bin
+	# Void runs runit: the systemd user unit has no use here.
+	rm -r "${DESTDIR}/usr/lib/systemd"
 	vlicense LICENSE
 }

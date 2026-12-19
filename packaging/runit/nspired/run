@@ -1,0 +1,14 @@
+#!/bin/sh
+# runit service for one user's nspired, for a per-user runsvdir such as Void's (runsvdir over ~/service):
+#   cp -R /usr/share/nspire-driver/runit/nspired ~/service/
+# nspired keeps its socket in the login session's runtime folder, so the service waits for that folder.
+exec 2>&1
+dir=/run/user/$(id -u)
+if [ ! -d "$dir" ]; then
+    sleep 5
+    exit 1
+fi
+export XDG_RUNTIME_DIR="$dir"
+# Desktop notifications need the session bus; without it nspired logs them.
+[ ! -S "$dir/bus" ] || export DBUS_SESSION_BUS_ADDRESS="unix:path=$dir/bus"
+exec nspired
