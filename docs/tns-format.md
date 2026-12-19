@@ -1295,6 +1295,53 @@ empty `lhf`, `dlc`, `dfc`, `dbc`. Ids follow the 21 analytic objects (22, 23, �
 - A measurement's `text` (`text_`, `par` the number) holds the value as shown and the unit after a space
   (`16 cm`). A hidden object keeps its place with `asho` 0.
 
+More constructors, each as TI 6.3 saved it after one tool **[TI]** (class, constructor, parents in order, then
+fields; the common tail left out):
+
+- Lines: `line` `line_pp` and `ray` `ray_pp` (two points). A second click on nothing makes one point and `line_p`
+  or `ray_p` (`ux` `uy` the unit direction, `smrt` 1, `sm1` 0, `sm2` the distance to the click). Tangent:
+  `line` `tgline_p` (a `pton_c` point; `smrt` 1, `sm1` −3, `sm2` 3, `acst` 1, arrows at both ends).
+- Points on objects: `pton_c` on a circle has `t` the angle in radians (π/2 at the top). On a segment, `pton_l` has
+  `t` the fraction from the first point. Intersection of two lines or segments: one `point` `point_ll` (the two in
+  click order), no sequence. Of a line and a circle: a `sequence` `pts_lc` (`stat` 16), then two `point`
+  `obj_seq` with `par` the sequence and `i` 0 and 1. Two circles: `pts_cc`; with the centres level, the crossing
+  with the larger y is `i` 0.
+- Arcs and conics: `circle_arc` `carc_ppp` (three points). `geoellipse` `el_ffp` and `geohyperbola` `hyperb_ffp`
+  (two foci, a point on it). `geoparabola` `pab_fv` (focus, vertex) or `pab_fd` (focus, directrix line).
+  `geogenericconic` `conic_5p` (five points). Each has `alco` 65536, `afco` 268435199, `apst` 0, `apth` 0, `asho`
+  1.
+- Compass: `circle` `compass_ps` (centre, then the segment), no `r`.
+- Polygons: `triangle` `triangle_ppp` also for a three-corner Polygon. `polygon` `pol_pts` (the corners);
+  `polygon` `rect_pp` (two corners; `d` the signed distance of the third click along `ux` `uy`, the side turned
+  +90°); `polygon` `pol_reg` (centre, corner; `s` the sides, `r` the star step). Corners that are not points of
+  their own are `point` `vx_pol` (`par` the polygon, `i`, cached `x` `y`, `stat` 64). `pol_reg` corner `i` is the
+  first corner turned −i·r·360°/s about the centre.
+- Transformations, the object first: `symm_po` (object, centre), `refl_lo` (object, line), `rot_ao` (object, the
+  angle number, centre), `rot_pno` dilation (object, the factor number, centre). The image is of the object's
+  class with its attributes. A segment image has two `point` `vx_subl`, a triangle image three `vx_pol` (`stat`
+  64). With two points TI takes the first click as the centre and the second as the object.
+- Measurements are `number`s: `area_pol` and `area_e` (πab in `geou`²; both `apre` 4, `cpr` 0), `perim_pol`, `perim_c`
+  (the circumference), `length_pp` (two points; its text has `atta` 0 and stays where it is when a point moves; a
+  segment's length text has `atta` 1 and follows). Directed angle: `number` `dirangle_ppp` (arm point, vertex,
+  arm point; `dira` 0, `ckws` 16646144, `ctcw` 98304; `num` 0 to 360 counter-clockwise, y up) and its mark
+  `circle_arc` `dirangle_ca` (`alco` 98304). A text's `t` on a polygon is the side index plus the fraction along
+  it; on a circle or ellipse, the angle in radians.
+- Typed value: `number` `num_` (`rstv` 0, `aani` 0, `aanb` 0, `sg` 0, `num`, `cpr` 1, `apre` 9, `tge` the typed
+  text, `stat` 16). Measurement transfer: `point` `meastr_r` (ray, number), at the ray's start plus `num`·`geos`
+  along `ux` `uy`. Locus: `polyline` `locus_pt` (the driving point, then the moved point; `step` 0, `nmpt` 40,
+  `adst` 2, `ansy` 2, `stat` 1024).
+- Free text: `text` `text_` with no `par`, `chrs` `1 1 2 0 0 0 hi` and a line break, `atta` 0. Calculate on the
+  text `a*2`: the text stays; then an `expression` `r_expr` (`expr` and `relv` `a*2`, empty `prms`, `xtpe` 6,
+  `stat` 73744), a `text_ref` `r_textref` (text, expression; `tid` 1), a `number` `calc` (expression, then a number
+  per variable; `vars` a, `type` 0, `iobj` 1, `isgm` 1, `num` the value, `acol` 0) and its `text_` with no unit.
+- Display Digits and Geometry Angle are `Document.xml` `gg_ddig` (Float n is n + 1) and `gg_geomang` (3 Gradian).
+  A new measurement gets `apre` from Display Digits, and a changed setting sets `apre` on every number. An angle
+  is stored in the unit shown (`50` and `50 grad`).
+- Redefine of a free point onto a segment made before it writes the point after the segment and renumbers the ids
+  between them: a parent always comes before its child.
+- View ▸ Show Analytic Window: `ToolGrapher/vis` 1 and `mode` 0; Hide Analytic Window sets them back to 0 and 2.
+  View ▸ Hide Scale: `ToolScale/vis` 0. A Geometry Trace is not saved.
+
 ### 7.8 Data & Statistics (`TI.DataGrapher`)
 
 `dg:DG_WIDGET` with `DG_DATASRC`, `DG_GRAPH`, `WIDGET_DATA`, `Width`, `Height`, `DC_Listen`, and
