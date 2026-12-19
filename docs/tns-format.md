@@ -993,6 +993,11 @@ every sample) and `columns`, which always holds 26 `column` elements, A to Z, al
   `=QuadReg('xcoord,'ycoord,1 ): CopyVar Stat.RegEqn,'f2: CopyVar Stat., Stat2.`. Such a column is
   `type="formula-column"`, and its results are cells of the same form as typed numbers, at most 14 significant
   digits.
+- Data ▸ Data Capture stores the column formula `=capture('v,1)` (Automatic; Manual is `=capture('v,0)`), and the
+  column `type` is `capture column`, with a space. Each captured value is a cell
+  `<formula>=1</formula><data>1</data>` **[TI]**.
+- Resize ▸ Maximize Column Width writes `columnWidth` 228 (28 characters) and Minimize 44 (5 characters), whatever
+  the column holds **[TI]**.
 - A named column has a list variable of the same name in the problem's `sym` (`t="1"`) holding the column's
   values; an empty named column has `{}`. Naming column A `xs` with 1, 2, 3 in it adds `globalName` and
   `<e t="1" f="0" c="0"><n>xs</n><v>{1,2,3}</v></e>` **[TI]**.
@@ -1027,7 +1032,8 @@ writes two columns. C, a cell column, gets the labels as string formula cells: `
 `Σx`, `Σx²`, `sx := sₙ₋₁x`, `σx := σₙx`, `n`, `MinX`, `Q₁X`, `MedianX`, `Q₃X`, `MaxX`, `SSX := Σ(x-x̄)²`, with
 the private-use glyphs U+F003 and U+F043 for x̄ and ₙ. D becomes a formula column `=OneVar(xs,1): CopyVar Stat.,
 Stat1.` with `="One-Variable Statistics"` in row 1 and the values `=3.` to `=10.` below it. `sym` gets every
-`stat.*` variable and a `stat1.*` copy of each.
+`stat.*` variable and a `stat1.*` copy of each. A regression's `Resid` row holds the whole residual list as one
+string cell (`="{−0.314…,…}"`), taken from `stat.values` **[TI]**.
 
 **Colour [files].** `tb:color version="2.0"` holds `tb:columns`, 52 hex digits, and on one page `tb:cells`, base64
 of 1041 zero bytes. One page has `F886` followed by zeros; the layout is not decoded.
