@@ -1,6 +1,7 @@
 # Nspire Driver
 
 [![CI](https://github.com/MattFor/nspire-driver/actions/workflows/ci.yml/badge.svg)](https://github.com/MattFor/nspire-driver/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/nspire-cli.svg)](https://crates.io/crates/nspire-cli)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Plug-and-play Linux support for TI-Nspire calculators: automount as a drive, CLI, screenshots, OS updates and a Wine bridge for TI's software.
