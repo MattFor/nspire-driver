@@ -831,6 +831,19 @@ empty word. TI's caret is in the last word of the first line, and `entryRefCnt` 
 `id0` plus 1. An entry that showed nothing has no `sp:intr`. A top-level `Disp 5,"a"` is saved the same way. TI
 showed such lines written by Nspire Desktop when it opened the document and kept them byte for byte on save.
 
+More program output forms **[TI]**:
+
+- The echo of `Request "Width",wd` (answered 7) and the line of `Text "hi"` are saved with `sp:left` 1, as plain
+  words (`Width `, `7`; `hi`) with no `0el`. TI shows them left-aligned. An entry with `Disp` lines keeps
+  `sp:left` 0. An entry that mixes both was not seen.
+- `Disp 1/3,0.5,x+1,{1,2}`: each value is an `0el flags="16"`. `1/3` is an empty `0text`, a `0fraction` with
+  `0el` 1 over `0el` 3, and an empty `0text`. The list is an empty `0text`, a `0list` holding `0el` `1,2`, and an
+  empty `0text`. `0.5` and `x+1` are one `0text` each.
+- `DispAt 3,"a":Disp "b"` with nothing shown before saves four lines: two empty `1para`s, `a`, then `b`.
+- A program that shows 2500 lines keeps all of them in `sp:intr`: 2500 `1para`s, `sp:left` 0. TI's cap, if any,
+  is above 2500.
+- `getKey()` on the entry line gives `sp:disp` `""`.
+
 ### 7.3 Python (`TI.PythonEditor`, `TI.PythonShell`) and attachments
 
 Editor page **[files]**:
@@ -901,6 +914,11 @@ Saved form **[TI]**:
 - Round trip: TI opened Program Editor pages written by Nspire Desktop without a warning and ran their programs.
   Stored programs kept `pe:dirty` 0; an unstored one showed `*` before its name. On save TI kept `sym` and
   `pe:laststoredexpr` byte for byte and added its syntax-colour runs to `pe:editor`, with the same text.
+- Run (Ctrl+R) in the editor of a stored program inserts a new Calculator page right after the editor's page,
+  even when a Calculator page comes later, and puts `NAME()` on its entry line. Not seen: a Calculator on the
+  editor's own page or on the next page.
+- `sym` keeps a definition with 256 nested `If … EndIf` blocks, and TI runs it: a reader must not cap nesting at
+  32.
 
 ### 7.5 Lua (`TI.ScriptApp`)
 
