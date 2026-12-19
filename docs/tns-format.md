@@ -1179,6 +1179,62 @@ The other Analyze Graph items:
   1, `t` = x).
 - Bounded Area: two `pton_g` points, a `number` `area_gg` (`par` both graphs and both points), its `text_` and an
   `area_hint`.
+- Integral with the upper bound clicked first: `par` of the number keeps the click order, and the value keeps
+  its sign (1.0613238634212 for −1.5 to −π). A click near a bound point already there reuses that point.
+- Nothing between the bounds: TI shows `No zero found within the specified bounds` and still saves a broken
+  point: `pgrng` with the bounds, `x` `y` 0, both `coord_p` numbers 0 with `apre` 1, and a `text` with empty runs
+  at page (0, −0.3). A writer must not copy this form.
+
+**Other entry types [TI].** Each type keeps its name history in `tool`: `ToolGrapher` `phs` `*x1;y1*` and `pohs`
+`*r1*`, `ToolSequenceGrapher` `sqhs` `*u1*`; `ToolDiffEqGrapher`, `ToolScatterPlotGrapher`, `ToolCustomGrapher`,
+`ToolConic` and `Tool3DGrapher` each have `vis` 0.
+
+- Parametric `x1(t)=cos(t)`, `y1(t)=sin(t)`: two `expression`s (`prms` t, `xtpe` 1, `lbl` x1 and y1, `stat`
+  8208), a `systexpression` (`par` both, `r_systexpr` and `lbl` empty, `stat` 16), a `graphp` and a `label`
+  `lbl_gp`. `graphp` has `par` the axes and the systexpression; `graphp_e` with `step` π/24, `nmpt` 47, `tmin` 0,
+  `tmax` 2π; then `expu`, `expv` (the bodies), `preu` x1, `prev` y1, `pvar` t, `alco`, `apst` 0, `apth` 0, `asho`
+  1, `adsp` 0, `alps` 0, `stat` 0. The label's `chrs` is `1 1 3 0 0 0 system(x1(t)=cos(t),y1(t)=sin(t))`. `sym`
+  gets `x1` and `y1`, `t="6"`, `<p>t</p>`.
+- Polar `r1(θ)=2*cos(3*θ)`: an `expression` (`prms` θ, `lbl` r1), a `graphpol` and a `label` `lbl_gpol` (`thta`
+  the angle it hangs at, `dx` `dy` 0). `graphpol` holds `graphpol_e` as `graphp_e`, then `exp`, `pre` r1, `pvar` θ,
+  `alco`, `apst` 0, `apth` 0, `asho` 1, `adsp` 0, `apcs` 0, `alps` 0.
+- Relation `x^2+y^2=9`: an `expression` (`prms` `x,y`, `xtpe` 4, `lbl` rel1, `relv` with templates spelled out,
+  `x^(2)+y^(2)=9`), a `graph_r` and a `label` `lbl_gr` (`eqnm` 1, `chrs` the relation). `graph_r` holds `graph_rg`
+  (`step` π/24, `nmpt` 49), `rllb` rel1, `rlst` the relation, `rlfl` 1, `arls` 255, `rlmp` 0, empty `clab`, `cful`
+  (`cir_center(0,0,3)`: TI saw a circle), `lbpf` 1, `cnct` 0, `expr`, empty `pref`, `type` 0, `alco`, `afco`
+  268435199, `apst` 0, `apth` 0, `asho` 1, `alas` 2, `adsc` 0, `alps` 0.
+- Sequence `u1(n)=10.9*u1(n-1)`, initial term 10: an `expression` (`prms` n, `lbl` u1), a `graphseq`, a `label`
+  `lbl_gseq` (`n` 1) and a `point` `pton_gseq_it` (`n` 1, `xit` 1, `yit` 10, `dof` 0, `iniv` `*`, `acol` 98304).
+  `graphseq_e` has `step` 1, `nmpt` 100, `nmin` 1, `nmax` 99, `nini` 1, `inis` 10, `iniv` `1+1`; then `exp1`,
+  `pre1` u1, `pvar` n, `adct` 0, `adcw` 1, `asqm` 1, `npvl` 0, `orgs` the body, `lbl` `u1.initialterms`, `stat`
+  8192. `sym` gets `u1` (`f="524288"`, `<x>1,−1,0,10.9*u1(n-1)</x>`) and the list `u1.initialterms` `{10}`
+  (`t="1"`, `f="256"`).
+- Differential equation `y2'=−0.5*y1`, no initial condition: an `expression` (`prms` `x,y2`, `lbl` y2p) and seven
+  empty ones, a `systexpression` `DE1` of all eight (`stat` 73744), a `diffeqfoc` (`par` the axes and DE1, `lbl`
+  de1_1), and four `graphdfq` (`obj_seq` `i` 0 to 3, `dfqn` DE1, `dsln` 1 to 4, own colours), each with a `label`
+  `lbl_gdfq` and a hidden `point` `pton_gdfq_it`. `sym` `de1` holds the settings in `<x>`.
+- A scatter plot is TI's own form only (Getting Started): a `systexpression` `s1` over two `expression`s that
+  name the lists, a `scatter_plot` with `scat_s`, and a label `(xcoord,ycoord)`.
+
+**Attributes and the View menu [TI].**
+
+- Actions ▸ Attributes on a function graph: line weight medium is `apth` 1 (thin 0); line style dotted is `apst` 1
+  (continuous 0); label style 4 of 5 is `alas` 3 and shows `y=f1(x)` (the default, 3 of 5, is `alas` 2 with
+  `f1(x)=sin(x)`). Thick and the third line style were not seen.
+- View ▸ Hide Axes: `axes_system/asho` 0, and `asho` 0 on the `text`s of the end values (ids 8, 10, 12, 14) and the
+  tick steps (16, 18). The same item sets them back to 1.
+- View ▸ Grid: the `grid` object (id 6) gets `agst` 0 (No Grid), 1 (Dot) or 2 (Lined). No Grid also has `asho` 0
+  and `stat` 16; Dot and Lined have `asho` 1 and `stat` 0.
+- View ▸ Hide Axes End Values: `axes_system/aalh` 1, and `stat` 16 on the four end value `text`s, whose `asho`
+  stays 1.
+- Actions ▸ Delete all removes every object after id 21 and the graphs' `sym` entries, and sets `aalh` and the end
+  values' `stat` back to 0. The grid, the window, `gcid` and `dhs` stay.
+
+**Table beside the graph [TI].** Ctrl+T splits the page: `card` gets `clay` 1 and `w1`, `w2` 5000, a second
+widget `type="tabulator"` (namespace `urn:tabulator`) follows the Graphs widget, and TI places the axes again for
+half the width. A second Ctrl+T joins the page again. TI's own split page writes the column formula as
+`f1(x):=sin(x)`; when TI saves a split page another program wrote, it writes `=f1(x):=sin(x)` and sets the
+independent column's `nvColumnWidth` from 45 to 50. A reader must take both forms.
 
 **Round trips [TI].** TI opened Graphs pages written by Nspire Desktop (eight functions; a ±2π by −3…10 window with
 one function hidden; a Calculator page with `a:=2` and a Graphs page with f2 = a·x) without a message and drew
