@@ -1352,12 +1352,16 @@ fields; the common tail left out):
   between them: a parent always comes before its child.
 - View ▸ Show Analytic Window: `ToolGrapher/vis` 1 and `mode` 0; Hide Analytic Window sets them back to 0 and 2.
   View ▸ Hide Scale: `ToolScale/vis` 0. A Geometry Trace is not saved.
-- TI's constructor table also names, with fields not yet seen in a saved document: `pton_a`, `pton_arc`,
-  `pton_side`, `pton_locp`, `midpt_s`, `midpt_pp`, `vector_pp`, `paraline_lp`, `perpbis_s`, `perpbis_pp`,
-  `anglebis_ppp`, `circle_pp`, `circle_pr`, `compass_ppp`, `length_c`, `length_ca`, `length_pl`, `length_pc`,
-  `length_ppol`, `area_c`, `slope_l`, `angle_ppp`, `arcofa`, `locus_o`, `meastr_v`, `meastr_c`, `meastr_a`,
-  `meastr_pol`, `transl_vo`, `transl_ppo`, `rot_pppo`, and the labels `lbl_l`, `lbl_c`, `lbl_a`, `lbl_ca`,
-  `lbl_pol` **[TI]** (static reading).
+- Also saved by TI: `vector` `vector_pp` (two points, fields as a segment), `circle` `circle_pp` (centre, a point
+  on it), `line` `paraline_lp` (a line, a point), `line` `perpbis_s` (a segment), `line` `anglebis_ppp` (three
+  points, the vertex in the middle), `point` `midpt_s` (a segment; `x` `y` cached), `number` `slope_l` (a line),
+  `number` `area_c` (a circle; `num` in `geou`²), `point` `transl_vo` (the object, a vector). Angle: `number`
+  `angle_ppp` (three points; `num` in degrees, `apre` 4), its `text` (`67.38°`) and a `circle_arc` `arcofa` with
+  `par` the number. The reflection of a circle is a `circle` `refl_lo` and a `point` `center_c` (`par` the image).
+- TI's constructor table also names, with fields not yet seen in a saved document: `pton_arc`, `pton_side`,
+  `pton_locp`, `midpt_pp`, `perpbis_pp`, `circle_pr`, `compass_ppp`, `length_c`, `length_ca`, `length_pl`,
+  `length_pc`, `length_ppol`, `locus_o`, `meastr_v`, `meastr_c`, `meastr_a`, `meastr_pol`, `transl_ppo`,
+  `rot_pppo`, and the labels `lbl_l`, `lbl_c`, `lbl_a`, `lbl_ca`, `lbl_pol` **[TI]** (static reading).
 
 ### 7.8 Data & Statistics (`TI.DataGrapher`)
 
@@ -1398,7 +1402,7 @@ shows the case plot: one dot per case, with `Caption` set to a list name and tha
 **Data source and axes [TI].**
 
 - `DG_DATASRC` holds one `DG_ATTRIBUTE` per list the page has used: `AttrName`, then for a string list one `Color
-  value="RGB"` per category in order of first appearance (text = the category), for a numeric list one empty
+  value="RGB"` per category, sorted by name (text = the category), for a numeric list one empty
   `Color value="2003455"`.
 - Categories sort by name. Their colours in that order: 2003455 (`0x1E91FF`), 16751155 (`0xFF9A33`), 33024
   (`0x008100`), 16711936 (`0xFF0100`), 16776704 (`0xFFFE00`), 16712191 (`0xFF01FF`), 511 (`0x0001FF`); the eighth
