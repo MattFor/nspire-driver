@@ -276,6 +276,28 @@ fn a_client_that_leaves_ends_its_request() {
 	assert_eq!(c.list_dir("/x").unwrap().len(), 1);
 }
 
+/// Progress frames keep a download's reply waits short, so the client asks its cancel check at each one: a
+/// cancelled download returns at once, and the daemon serves the next request.
+#[test]
+fn a_cancelled_download_returns_at_its_next_progress() {
+	use std::sync::Arc;
+	use std::sync::atomic::{AtomicBool, Ordering};
+	let h = Harness::start();
+	let (sim, id) = h.attach(Model::NspireCx2TCas);
+	h.ready(id);
+	sim.add_file("/x/big.tns", &vec![7; 200_000]).unwrap();
+	let mut c = client(&h);
+	let moving = Arc::new(AtomicBool::new(false));
+	let m = Arc::clone(&moving);
+	c.set_cancel(Some(Arc::new(move |_| m.load(Ordering::Relaxed))));
+	match c.read_file("/x/big.tns", &mut |_| moving.store(true, Ordering::Relaxed)) {
+		Err(Error::Transport(TransportError::Io(m))) => assert!(m.contains("cancelled"), "{m}"),
+		other => panic!("{:?}", other.map(|d| d.len())),
+	}
+	c.set_cancel(None);
+	assert_eq!(c.read_file("/x/big.tns", &mut |_| {}).unwrap().len(), 200_000);
+}
+
 #[test]
 fn keys_from_two_clients_are_paced_together() {
 	let h = Harness::start();

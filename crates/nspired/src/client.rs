@@ -200,6 +200,12 @@ impl Client {
 					done: field("done"),
 					total: field("total"),
 				});
+				// Progress keeps `read` from timing out, so a download asks here. Leaving ends nothing early on
+				// the handheld: the daemon only stops at a pause, as for a client that exits.
+				if op == Op::ReadFile && self.cancel.as_ref().is_some_and(|c| c(Duration::ZERO)) {
+					let _ = self.stream.shutdown(std::net::Shutdown::Both);
+					return Err(cancelled());
+				}
 			} else if let Some(ok) = f.json.remove("ok") {
 				return Ok((ok, f.payload));
 			} else if let Some(err) = f.json.remove("error") {

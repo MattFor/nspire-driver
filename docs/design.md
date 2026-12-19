@@ -147,7 +147,10 @@ never hold up other work. What can wait how long:
   there too would leave its dialog open. Chunks before the last still stop at a pause.
 - The daemon cancels a request whose client closed its connection (Ctrl+C in the CLI, a cancelled MCP call, a
   closed desktop window): it checks the socket at each of those polls. `nspired::Client` with a cancel check
-  closes its connection when the check says stop, so the daemon stops at once too; the next call reconnects.
+  closes its connection when the check says stop; the next call reconnects. A download through the daemon also
+  asks the check at each progress frame, so a cancelled download returns at once while its data flows. The
+  daemon then lets the handheld finish that transfer, because a flowing transfer stops only at a pause; the
+  calculator stays busy for the rest of it.
 - What never blocks on a device: `nspire devices` and every status call, `watch`, the manager's table, and
   requests to other calculators. The Wine bridge lease waits like a request (then TI's software gets "busy").
 - The mount: a lookup, `getattr`, `opendir` or `statfs` waits at most 3 s for the calculator (2 s behind another
