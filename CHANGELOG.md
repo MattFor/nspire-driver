@@ -4,7 +4,10 @@
 
 ### Added
 
-- A Void Linux template in `packaging/void/` for building a package yourself.
+- Packages with each release: `.deb` for Debian and Ubuntu, `.rpm` for Fedora and openSUSE, and a static tarball
+  with the installer for any other distribution. The packages install the udev rule, the `.tns` type, autostart,
+  a systemd user unit and a runit service. Recipes for Arch, Void, Alpine and Nix are in `packaging/` and
+  `flake.nix`.
 - `nspire`, the calculator mount and `nspired` refuse to write, copy or rename a document to `Exit Test Mode.tns`,
   in any case or spacing. That document ends Press-to-Test on the handheld.
 - `NSPIRED_WINE_CAPTURE=FILE` records every transfer between TI's software under Wine and the calculator, whole,
@@ -20,8 +23,10 @@
   download and 60 s of resends. A calculator that stops answering is waited for once, not twice.
 - A program that asks for a calculator busy with another request gets a clear answer within 3 s. `nspire devices`
   and device lists answer at once while a transfer runs.
-- Closing a program (Ctrl+C, a closed window, a cancelled call) ends its request in `nspired` at once, and the
-  calculator is ready for the next one.
+- Closing a program (Ctrl+C, a closed window, a cancelled call) ends its request in `nspired` at once. The
+  calculator is ready for the next request then, except after a download: it finishes that transfer first.
+- `nspired` stops after five failed tries to open a calculator, about 30 s, and asks to plug it in again. Before,
+  it reset the calculator's USB port without end.
 - `nspire` says `still waiting for the calculator (Ctrl+C stops)` when a command waits more than 5 s.
 - Writing a document named `Exit Test Mode.tns` fails as not allowed (CLI kind `not_allowed`), not as refused by
   the calculator.
@@ -57,5 +62,8 @@
   calculator keeps the whole document then, so the send now ends normally.
 - TI's software under Wine: the bridge never signals an event the program already closed and never passes a stale
   pointer, and it refuses a request when all its tags are in use.
+- A rename in the mount that changes only the case of a document's name always finishes, so a stop never leaves
+  the document under a hidden name.
+- A folder rename that would make a path inside it longer than 200 bytes is refused before anything changes.
 - `nspired` logs its stop once, and no `statx` warning for each mounted calculator.
 - serde_json 1.0.157, for RUSTSEC-2026-0649 and two more advisories.

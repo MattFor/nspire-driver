@@ -44,7 +44,8 @@ cd nspire-driver
 ```
 
 It builds `nspire` and `nspired`, installs them into `~/.local/bin`, starts `nspired` at login and asks before
-adding the udev rule that gives you access to the calculator. Options and details: [docs/install.md](docs/install.md).
+adding the udev rule that gives you access to the calculator. Packages for Debian, Ubuntu, Fedora, openSUSE, Arch,
+Void, Alpine and Nix, and the options: [docs/install.md](docs/install.md).
 
 ## Usage
 
