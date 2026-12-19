@@ -1348,6 +1348,7 @@ impl Core {
 
 	/// Change only the letter case of a name. The calculator sees the old and the new name as one and refuses
 	/// the rename, so it goes through a temporary name; if the second step fails the entry keeps its old name.
+	/// A stop counts only before the first step.
 	fn recase(&self, dev: &mut Dev<'_>, src: u64, parent: u64, newname: &str) -> Result<(), Errno> {
 		let (backing, kind, from, to) = {
 			let st = self.state();
@@ -1371,6 +1372,11 @@ impl Core {
 			names::fits(&to)?;
 			names::pair_fits(&from, &tmp)?;
 			names::pair_fits(&tmp, &to)?;
+			if caller::stopping() {
+				return Err(Errno::EINTR);
+			}
+			// Once the first step is sent, a stop would leave the entry under the hidden name.
+			dev.set_cancel(Some(caller::silence_only(META_SILENCE)));
 			let renamed = dev.rename(&from, &tmp).and_then(|()| {
 				dev.rename(&tmp, &to).inspect_err(|_| {
 					let _ = dev.rename(&tmp, &from);

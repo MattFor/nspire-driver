@@ -50,7 +50,15 @@ pub(crate) fn stopping() -> bool {
 /// The cancel check for a request of this thread: stop when the sender is told to stop (`EINTR`), and with
 /// `silence`, when the calculator has said nothing that long (`ETIMEDOUT`).
 pub(crate) fn check(silence: Option<Duration>) -> Cancel {
-	let pid = PID.with(Cell::get);
+	checker(PID.with(Cell::get), silence)
+}
+
+/// [`check`] for steps that must not stop half way: no stop signal ends them, only `silence` (`ETIMEDOUT`).
+pub(crate) fn silence_only(silence: Duration) -> Cancel {
+	checker(0, Some(silence))
+}
+
+fn checker(pid: u32, silence: Option<Duration>) -> Cancel {
 	Arc::new(move |quiet| {
 		let why = if told_to_stop(pid) {
 			Errno::EINTR

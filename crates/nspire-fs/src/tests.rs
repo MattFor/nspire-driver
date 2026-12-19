@@ -39,7 +39,11 @@ struct FakeState {
 	cancel: Option<Cancel>,
 	/// How long the calculator seems silent to that check.
 	quiet: Duration,
+	/// Run once by the first request whose `op path` starts with the prefix, after its cancel check.
+	on_call: Option<(&'static str, Hook)>,
 }
+
+type Hook = Box<dyn FnOnce() + Send>;
 
 /// A calculator with nspire-link's semantics (rename refuses an existing target, copy overwrites only when
 /// asked, only `.tns` documents are stored), in memory.
@@ -111,6 +115,10 @@ impl Fake {
 		self.st().fail.push((op, e));
 	}
 
+	fn on_call(&self, op: &'static str, f: impl FnOnce() + Send + 'static) {
+		self.st().on_call = Some((op, Box::new(f)));
+	}
+
 	/// A core whose recovery folder is unused: tests that check it pass their own.
 	fn core(&self, ttl: Duration, read_only: bool) -> Core {
 		self.core_saving_to(
@@ -140,6 +148,14 @@ impl FakeState {
 		}
 		if self.cancel.as_ref().is_some_and(|c| c(self.quiet)) {
 			return Err(Error::Transport(TransportError::Io("cancelled".into())));
+		}
+		if self
+			.on_call
+			.as_ref()
+			.is_some_and(|(prefix, _)| call.starts_with(prefix))
+			&& let Some((_, f)) = self.on_call.take()
+		{
+			f();
 		}
 		let failure = self.fail.iter().position(|(prefix, _)| call.starts_with(prefix));
 		self.calls.push(call);
@@ -1571,6 +1587,32 @@ fn a_request_ends_when_its_sender_is_told_to_stop() {
 	caller::set(0);
 	core.release(fh);
 	assert_eq!(fake.file("/a.tns").unwrap(), b"xyz");
+}
+
+#[test]
+fn a_case_change_ends_under_one_name_when_its_sender_is_told_to_stop() {
+	let fake = Fake::new();
+	fake.put("/a.tns", b"a").put("/b.tns", b"b");
+	let core = fake.core(LONG, false);
+	let a = ino(&core, "/a.tns").unwrap();
+	let p = Arc::new(caller::Stopped::new());
+	caller::set(p.pid());
+	// The signal comes while the first step is with the calculator: the entry still gets its new name.
+	let q = Arc::clone(&p);
+	fake.on_call("rename /a.tns", move || q.kill("-TERM"));
+	assert_eq!(core.rename(ROOT, os("a.tns"), ROOT, os("A.tns"), false), Ok(()));
+	assert_eq!(fake.file("/A.tns").unwrap(), b"a");
+	assert!(fake.st().fs.keys().all(|k| !k.contains("recase")));
+	assert_eq!(ino(&core, "/A.tns").unwrap(), a);
+	// Told before the first step: nothing is sent.
+	fake.clear();
+	assert_eq!(
+		core.rename(ROOT, os("b.tns"), ROOT, os("B.tns"), false),
+		Err(Errno::EINTR)
+	);
+	assert_eq!(fake.count("rename"), 0);
+	assert!(fake.exists("/b.tns"));
+	caller::set(0);
 }
 
 #[test]
