@@ -208,7 +208,7 @@ fn record(journal: &Path, path: &str, size: u64, modified: Option<u64>) -> Resul
 
 /// Whether an unfinished run already saved this document as it is now: the journal has it with the same size
 /// and modification time, and the local file has that size.
-// ponytail: handhelds whose clock was never set report no time, so then only the size is compared.
+// Handhelds whose clock was never set report no time, so then only the size is compared.
 fn already_saved(saved: Option<&(u64, Option<u64>)>, size: u64, modified: Option<u64>, local: Option<u64>) -> bool {
 	saved == Some(&(size, modified)) && local == Some(size)
 }

@@ -274,7 +274,7 @@ impl Device {
 			self.last_key = Some(self.now);
 			self.keys.push(key);
 			// Esc closes the dialog; Enter picks its focused button (Open/OK), which also closes it.
-			// ponytail: "Open" does not open the document in the simulator.
+			// "Open" does not open the document in the simulator.
 			if key.scancode == 0x96 || key.scancode == 0x10 {
 				self.dialog = None;
 			}
@@ -708,7 +708,7 @@ impl Device {
 		body.extend_from_slice(&(e.size as u32).to_be_bytes());
 		body.extend_from_slice(&e.mtime.to_be_bytes());
 		body.extend_from_slice(&[u8::from(e.is_dir), 0]);
-		// ponytail: names over 245 bytes overflow the length byte; real behaviour unknown, saturate.
+		// Names over 245 bytes overflow the length byte; the real behaviour is unknown, so saturate.
 		let mut out = vec![0x10, 0x00, body.len().min(255) as u8];
 		out.extend_from_slice(&body);
 		self.send_nav(SID_FILES, req.src_sid, out, RESPONSE_LATENCY);

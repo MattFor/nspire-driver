@@ -39,7 +39,7 @@ pub const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 /// TCP pushes back on the client and the daemon's memory stays bounded (at most this many payloads).
 const QUEUE: usize = 64;
 /// While a READ is pending, how long one transport read waits before queued requests get a turn.
-// ponytail: polling, because `Transport::read` cannot be interrupted; at most this much latency per OUT frame.
+// Polling, because `Transport::read` cannot be interrupted; at most this much latency per OUT frame.
 const READ_POLL: Duration = Duration::from_millis(5);
 /// OUT timeout while the pipe has no `PIPE_TRANSFER_TIMEOUT` (WinUSB would wait forever; a stuck CX II never
 /// accepts the data anyway).
