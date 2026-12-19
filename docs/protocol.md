@@ -1084,6 +1084,8 @@ as unknown. [HW] [inferred]
 - **NewFolder with a 231-character folder name (251-byte path, request of exactly 254 bytes) made the CX II
   reboot** (OS 6.4.0.74; it was back on USB within about 25 s, its clock restarted at 0). A host must refuse folder names
   longer than about 200 bytes itself; tilibs notes `FF 13` for folder names ≥ 230 bytes on older OSes. [HW]
+- A folder rename makes every path inside the folder longer. `nspire-link` lists the folder first and refuses
+  a rename that takes any of those paths past its 200-byte cap. A shorter or equal new path sends no listing.
 - Classic OS 1.x: at most one folder level, names must fit in one 254-byte packet (`FF 07`). [src: hackspire,
   tilibs]
 

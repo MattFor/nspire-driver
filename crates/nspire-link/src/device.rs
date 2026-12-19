@@ -494,6 +494,19 @@ impl<T: Transport> Device<T> {
 		}
 	}
 
+	/// Bytes the longest path inside folder `dir` adds to `dir`.
+	fn longest_below(&mut self, dir: &str) -> Result<usize> {
+		let mut longest = 0;
+		for e in self.list(dir)? {
+			let mut n = 1 + e.name.len();
+			if e.kind == EntryKind::Directory {
+				n += self.longest_below(&format!("{dir}/{}", e.name))?;
+			}
+			longest = longest.max(n);
+		}
+		Ok(longest)
+	}
+
 	fn list(&mut self, path: &str) -> Result<Vec<DirEntry>> {
 		let path = path::validate(path)?;
 		let request = path::request(&[file::DIR_INIT], &[path], &[])?;
@@ -808,11 +821,21 @@ impl<T: Transport> Calculator for Device<T> {
 			return Err(Error::InvalidPath(format!("cannot move {from} into itself ({to})")));
 		}
 		let request = path::request(&[file::RENAME, file::DOCUMENT], &[from, to], &[])?;
-		self.stat(from)?;
+		let entry = self.stat(from)?;
 		if from == to {
 			return Ok(());
 		}
 		self.check_parent(to)?;
+		// A longer folder path makes every path inside it longer, and no request may reach one past the cap.
+		if entry.kind == EntryKind::Directory && to.len() > from.len() {
+			let inside = to.len() + self.longest_below(from)?;
+			if inside > path::MAX_PATH {
+				return Err(Error::InvalidPath(format!(
+					"rename {from} to {to}: a path inside would be {inside} bytes, over the {}-byte limit",
+					path::MAX_PATH
+				)));
+			}
+		}
 		self.session(sid::FILE, |s| {
 			s.send(request)?;
 			let d = s.recv()?;

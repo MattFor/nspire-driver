@@ -1028,7 +1028,37 @@ fn bare_usb_needs_zero_length_packets() {
 	assert!(r.is_err(), "an unterminated 512-byte frame must not get through: {r:?}");
 }
 
-// ----- review regressions -----
+// ----- regressions -----
+
+fn out_frames(sim: &SimCalculator) -> usize {
+	sim.frames().iter().filter(|f| f.direction == Direction::Out).count()
+}
+
+/// A longer folder path makes every path inside it longer: such a rename is refused before one passes the cap.
+#[test]
+fn a_folder_rename_that_pushes_a_path_inside_past_the_cap_is_refused() {
+	for p in both() {
+		let (sim, mut dev) = connect(p);
+		let name = format!("{}.tns", "a".repeat(190));
+		sim.add_file(&format!("/d/{name}"), b"x").unwrap();
+		sim.add_file("/e/sub/f.tns", b"y").unwrap();
+		// Not longer: no listing, as many transfers as a document's rename.
+		sim.clear_frames();
+		dev.rename("/e/sub/f.tns", "/e/sub/g.tns").unwrap();
+		let document = out_frames(&sim);
+		sim.clear_frames();
+		dev.rename("/e/sub", "/e/suc").unwrap();
+		assert_eq!(out_frames(&sim), document);
+		// Longer, and the path inside stays within the cap (198 bytes).
+		dev.rename("/d", "/dd").unwrap();
+		assert!(sim.file(&format!("/dd/{name}")).is_some());
+		// 202 bytes inside: refused, nothing renamed.
+		let e = dev.rename("/dd", "/dddddd").unwrap_err();
+		assert!(matches!(&e, Error::InvalidPath(m) if m.contains("202 bytes")), "{e}");
+		assert!(sim.file(&format!("/dd/{name}")).is_some());
+		assert!(matches!(dev.stat("/dddddd"), Err(Error::NotFound(_))));
+	}
+}
 
 #[test]
 fn rename_into_itself_through_a_case_variant_is_refused_locally() {
