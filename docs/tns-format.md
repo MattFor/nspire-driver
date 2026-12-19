@@ -1331,8 +1331,56 @@ normal probability) without a message, drew the same plots, and kept every field
 - for a split box plot, `sortOrder` 1 and the vertical axis back to 0 to 1 with `FrequencyAxis` 0. A split dot
   plot keeps `sortOrder` 0 and `FrequencyAxis` 1. Each category gets a box in its colour, with modified whiskers.
 
-Not observed yet: scatter and X-Y line plots (a numeric y), a categorical x (dot chart, bar chart, pie chart),
-regressions, the movable line, Plot Value and Plot Function, window settings.
+- A page of a problem lists in `DG_DATASRC` every list that any Data & Statistics page of that problem used, in
+  order of first use. TI opens a page that lists only its own lists without a message.
+
+**Numeric y and categorical x [TI].**
+
+- Scatter Plot: `PlotType galileoType="0"` (text `>0`), `PlotType2` 0, `YAttr intRole="2" role="SecondaryNumeric"`,
+  `LineBetweenPoints` 0 after `ShowMoveableLine`, and `PlotInstance type="0"` holding the self-closed
+  `ShowLegend value="0" name="false"`, `LegendLocation x="0" y="0"` and `LegendHasDragged value="0" name="false"`.
+  Vertical axis: `LockedZero` 0, `FrequencyAxis` 0, `TicsEnabled` 1, `ScaleMode` 3, 3, 5, `Label` the y list. Both
+  ranges pad 10 %.
+- X-Y Line Plot, and Plot Properties ▸ Connect Data Points on a scatter plot: `LineBetweenPoints` 1; nothing else
+  changes.
+- A string list on x (`XAttr intRole="4" role="PrimaryNominal"`): Dot Chart galileoType 7 (an empty
+  `PlotInstance type="7"`), Bar Chart 8 (`allLabelsShowing` 0 in the plot and in `PlotInstance`; the vertical
+  axis a frequency axis with `Label` Frequency), Pie Chart 9.
+
+**Analyses [TI].** `DG_PLOT` holds them in this order: `ShowMoveableLine`, every `PlotLine`, every `PlotElement`,
+`ResidualTarget` with `ResidualAxisMin` and `ResidualAxisMax`, `LineBetweenPoints`, `PlotInstance`.
+
+- Movable line: `ShowMoveableLine` 1 and a `PlotLine type="Movable"` with `SymName` (the first free `mN` of the
+  problem), `LineEquation` `m1(x) := 1.8055555556*x -1.4305555556` (ten decimals; a positive intercept is
+  `+ 8.25`; the slope's minus is ASCII), `Slope`, `Intercept`, `ColorLine` 65536, `LockIntercept` 0, `DrawSquares`
+  0 and a `TextDisplay` (`TextLine1` `m1(x):=1.80556*x-1.43056`, then the four flags 0). The problem gets the
+  function `m1(x)` with the same value, U+2212 on a negative slope. Each drag rewrites `Slope`, `Intercept`,
+  `LineEquation`, `TextLine1` and the function.
+- Lock Intercept at Zero: `Intercept` 0, `LockIntercept` 1, `LineEquation` `m4(x) := 1.8055555556*x`. Remove takes
+  off the `PlotLine` and deletes the function from the problem.
+- Each regression shown adds one `PlotElement ElementType="Function"` after the last one: `FunctionType value="7"`,
+  `FunctionSubType`, `SubTypeHigh value="0"`, `Association` the y list, `Expression` the command, two spaces and
+  the lists (`LinRegMx  a1,b1`), `Orientation` horizontal, `TextDisplay` (`TextLine1` `y = 1.47024*x+2.72024`),
+  `TextFixed` 1, `DrawSquares` 0, `ColorPlotLine` 65536. The problem gets the `stat.` variables, and TI runs the
+  regression again when it opens the page.
+- `FunctionSubType` by command: LinRegMx 1, LinRegBx 2, MedMed 3, QuadReg 4, CubicReg 5, QuartReg 6, PowerReg 7,
+  ExpReg 8, LnReg 9, SinReg 10, LogisticD 11, Logistic 12. `TextLine3` is `r² = …` for LinRegMx, LinRegBx,
+  PowerReg, ExpReg and LnReg, `R² = …` for the three polynomials, and absent for the others. The coefficients in
+  `TextLine1` use Float 6 (`3.` for a whole number) and keep U+2212 after `+` (`y = 3.*x+−1.66667`).
+- Show Residual Squares: the line's or fit's `DrawSquares` 1 and `TextLine2` `Sum of squares = 4.63774` after
+  `TextLine1`.
+- Show Residual Plot: `ResidualTarget` with `movableIndex`, `functionType`, `functionSubType` and `functionIndex`
+  (`1 0 0 0` for a movable line, `0 7 1 1` for the first fit), and the residual range with margins. The plot
+  rectangle and the horizontal axis move up; the residual plot is drawn below them.
+- Plot Value `3`: `PlotElement ElementType="value"`, `FunctionType` 4, empty `Association`, `Expression` `v1 := 3`,
+  `TextLine1` `v1:=3.`, `TextFixed` 0. The problem gets `v1` = `3.`.
+- Plot Function `x+1`: `PlotElement ElementType="Function"`, `FunctionType` 6, `Expression` `f1(x) := x+1`,
+  `IndependentVar` x, `TextLine1` `f1(x):=x+1`. The problem gets `f1`. Remove takes off the `PlotElement` and keeps
+  `f1`.
+- `FunctionType` values: XYMovable 0, LstSqrLine 1, XMovable 2, YMovable 3, UserValue 4, StatValue 5,
+  UserFunction 6, RegressionFunction 7, StatFunction 8, TestFunction 9, QuantileFunction 11.
+
+Not observed yet: window settings.
 
 ### 7.9 Question (`TI.QuestionApp`)
 
