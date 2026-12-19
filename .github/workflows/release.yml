@@ -18,6 +18,7 @@ jobs:
     name: Build ${{ matrix.target }}
     # Static musl binaries, each built natively on a runner of its architecture, so no cross toolchain.
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     strategy:
       matrix:
         include:
@@ -34,8 +35,8 @@ jobs:
       - name: Install the musl toolchain
         # The arm64 image may lack rustup.
         run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y musl-tools rpm
           if ! command -v rustup >/dev/null; then
             curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
             echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
@@ -70,6 +71,16 @@ jobs:
             fi
             tar -czf "dist/$d.tgz" "$d"
           done
+          # Both programs with ./install and packaging/stage: the tarball for distributions without a package.
+          d=nspire-driver-$TARGET-v$v
+          mkdir "$d"
+          cp "target/$TARGET/release/nspire" "target/$TARGET/release/nspired" LICENSE README.md install "$d/"
+          cp -R packaging "$d/"
+          tar -czf "dist/$d.tar.gz" "$d"
+
+      - name: Packages
+        # Static programs, so one .deb and one .rpm serve every release of those distributions.
+        run: packaging/package "target/$TARGET/release" dist
 
       - uses: actions/upload-artifact@v7
         with:
@@ -79,13 +90,14 @@ jobs:
   wine:
     name: Build the Wine shim
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
       - name: Install mingw-w64
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-mingw-w64-x86-64
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y gcc-mingw-w64-x86-64
           rustup target add x86_64-pc-windows-gnu
 
       - name: Build
@@ -128,6 +140,7 @@ jobs:
     name: GitHub release
     needs: [ci, build, wine, semver]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write
@@ -180,6 +193,7 @@ jobs:
     name: Publish to crates.io
     needs: release
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     environment: release
     permissions:
       id-token: write

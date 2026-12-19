@@ -12,6 +12,12 @@ readme = "README.md"
 keywords = ["ti-nspire", "daemon", "fuse", "hotplug", "calculator"]
 categories = ["hardware-support", "filesystem", "os::linux-apis"]
 
+[package.metadata.binstall]
+# The archives of a GitHub release: static musl programs, which binstall also takes on glibc systems.
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }-v{ version }{ archive-suffix }"
+bin-dir = "{ name }-{ target }-v{ version }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
 [features]
 default = ["daemon"]
 ## The daemon itself (`nspired::daemon` and the `nspired` binary). Clients that only need `nspired::Client`,

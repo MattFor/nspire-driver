@@ -9,6 +9,37 @@
 - To build: Rust 1.88 or newer.
 - For the Wine bridge: Wine and TI-Nspire Student or Teacher Software installed in a Wine prefix.
 
+## Packages
+
+Every release carries static programs for x86_64 and aarch64, packed for each distribution, and `SHA256SUMS`. Take
+them from the [releases page](https://github.com/MattFor/nspire-driver/releases). Each package installs `nspire`,
+`nspired`, the udev rule, the `.tns` MIME type, the XDG autostart entry, the systemd user unit, a runit service,
+shell completions and man pages.
+
+| Distribution                       | Command                                                                     |
+|------------------------------------|-----------------------------------------------------------------------------|
+| Debian, Ubuntu and their relatives | `sudo apt install ./nspire-driver_*_amd64.deb`                              |
+| Fedora                             | `sudo dnf install ./nspire-driver-*.x86_64.rpm`                             |
+| openSUSE                           | `sudo zypper install --allow-unsigned-rpm ./nspire-driver-*.x86_64.rpm`     |
+| Arch Linux                         | `nspire-driver`, `nspire-driver-bin` or `nspire-driver-git` from the AUR    |
+| Alpine Linux                       | `packaging/alpine/APKBUILD`, built with `abuild -r`                         |
+| Void Linux                         | `packaging/void/template`, built with `xbps-src` (comments in the template) |
+| NixOS and Nix                      | `nix profile install github:MattFor/nspire-driver`                          |
+| Rust users                         | `cargo binstall nspire-cli nspired`, or `cargo install` to build            |
+
+On NixOS, add the rule with `services.udev.packages = [ nspire-driver ];`.
+
+After a package install, log out and in again, or start the daemon now: `systemctl --user enable --now
+nspired.service` with systemd, `nspired &` without. On a system without systemd, the XDG autostart entry starts it at
+every login. With a per-user runit service directory, such as Void's `runsvdir` over `~/service`, copy the service
+instead: `cp -R /usr/share/nspire-driver/runit/nspired ~/service/`.
+
+For any other distribution, the release tarball `nspire-driver-x86_64-unknown-linux-musl-v*.tar.gz` holds both
+programs and the installer below: unpack it, then run `./install --bin-dir .` in it.
+
+Packagers stage the files with `packaging/stage DESTDIR PREFIX BINDIR`; `packaging/package BINDIR OUT` makes the
+`.deb` and `.rpm` from built programs.
+
 ## The installer
 
 From a checkout:
