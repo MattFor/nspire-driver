@@ -79,8 +79,6 @@ The tests use a simulator of every model; [CONTRIBUTING.md](CONTRIBUTING.md) has
 
 Bug reports, hardware reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-<!-- TODO(user): ## Disclosure, in your own words, if you choose to add one. -->
-
 ## License
 
 MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor).
