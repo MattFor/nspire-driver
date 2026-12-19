@@ -294,6 +294,35 @@ fn a_calculator_that_never_opens_gets_five_tries_until_replugged() {
 	h.ready(id);
 }
 
+/// A calculator that leaves the bus during each open, as one may after the open's port reset, keeps its count of
+/// tries when it comes back: the sixth arrival gets no open. Unplugged while nobody opens it, it starts afresh.
+#[test]
+fn a_calculator_that_leaves_during_each_open_gets_five_tries() {
+	let h = Harness::start();
+	*h.usb.open_delay.lock().unwrap() = Duration::from_millis(1500);
+	let sim = SimCalculator::new(Model::NspireCx2TCas.profile());
+	let id = h.attach_sim(&sim);
+	for _ in 0..5 {
+		h.wait("opening", |d| d.iter().any(|d| d.state == DeviceState::Opening));
+		sim.unplug();
+		h.gone(id);
+		sim.plug();
+	}
+	let devs = h.wait("giving up", |d| {
+		d.iter()
+			.any(|d| d.message.as_deref().is_some_and(|m| m.contains("after 5 tries")))
+	});
+	assert_eq!(devs[0].state, DeviceState::Failed);
+	// No sixth try, even though it would open now.
+	*h.usb.open_delay.lock().unwrap() = Duration::ZERO;
+	thread::sleep(Duration::from_millis(2500));
+	assert_eq!(h.daemon().devices()[0].state, DeviceState::Failed);
+	sim.unplug();
+	h.gone(id);
+	sim.plug();
+	h.ready(id);
+}
+
 #[test]
 fn flapping_connection_stays_consistent_and_warns_once() {
 	let h = Harness::start();

@@ -33,8 +33,7 @@ const RETRY: Duration = Duration::from_secs(3);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// Open failures (other than permission/busy) before the user is told.
 const NOTIFY_AFTER_FAILURES: u32 = 3;
-/// Open failures (other than permission/busy) after which nspired stops trying until the calculator is plugged
-/// in again: each of those opens reset its USB port.
+/// Opens with a USB port reset after which nspired stops trying until the calculator is unplugged.
 const OPEN_TRIES: u32 = 5;
 /// Arrivals within [`FLAP_WINDOW`] that count as an unstable connection.
 const FLAP_ARRIVALS: usize = 4;
@@ -119,9 +118,9 @@ pub(crate) struct Table {
 	next_watcher: u64,
 	arrivals: HashMap<String, VecDeque<Instant>>,
 	quiet_until: HashMap<String, Instant>,
-	/// Failed opens (other than permission/busy) per port since the last success. Kept while the calculator
-	/// leaves and comes back, as it may after the port reset of a failed open; cleared by a replug after giving up.
-	failed_opens: HashMap<String, u32>,
+	/// Opens per port that reset its USB port since the last success. Kept when the calculator leaves during an
+	/// open (the reset may make it re-enumerate), cleared when it leaves otherwise.
+	resets: HashMap<String, u32>,
 	next_attempt: u64,
 	stopping: bool,
 }
@@ -445,6 +444,9 @@ fn reconcile(shared: &Arc<Shared>) {
 		}
 		t = lock(&shared.table);
 		let Some(e) = t.entries.remove(&port) else { continue };
+		if !e.opening {
+			t.resets.remove(&port);
+		}
 		t.emit(&DeviceEvent::Removed(e.summary()));
 		left(shared, &mut t, &e, folder, reenumerated);
 	}
@@ -550,10 +552,6 @@ fn arrive(shared: &Arc<Shared>, t: &mut Table, dev: BusDevice) {
 	} else if flapping {
 		t.quiet_until.insert(dev.port.clone(), now + FLAP_WINDOW);
 	}
-	// nspired gave up on this port and has not reset it since: the user plugged it in again.
-	if t.failed_opens.get(&dev.port).is_some_and(|&n| n >= OPEN_TRIES) {
-		t.failed_opens.remove(&dev.port);
-	}
 	let port = dev.port.clone();
 	let e = Entry {
 		dev,
@@ -573,6 +571,15 @@ fn arrive(shared: &Arc<Shared>, t: &mut Table, dev: BusDevice) {
 }
 
 fn start_open(shared: &Arc<Shared>, t: &mut Table, port: &str) {
+	if !t.entries.contains_key(port) {
+		return;
+	}
+	let tries = t.resets.entry(port.to_owned()).or_default();
+	if *tries >= OPEN_TRIES {
+		let message = given_up(*tries, "it left the bus during each try");
+		return report(shared, t, port, (DeviceState::Failed, None, message, true));
+	}
+	*tries += 1;
 	t.next_attempt += 1;
 	let attempt = t.next_attempt;
 	let Some(e) = t.entries.get_mut(port) else { return };
@@ -623,7 +630,7 @@ fn opened(shared: &Arc<Shared>, port: &str, attempt: u64, result: Result<(Device
 		.map(|i| t.recent.remove(i));
 	let label = info.name.clone();
 	let handle = DeviceHandle::new(device, shared.options.clone(), label, shared.queue_wait);
-	t.failed_opens.remove(port);
+	t.resets.remove(port);
 	let Some(e) = t.entries.get_mut(port) else { return };
 	info!(
 		"{} connected: {} OS {} ({} free) at {}",
@@ -772,22 +779,26 @@ fn mount_one(
 	}
 }
 
+fn given_up(tries: u32, why: &str) -> String {
+	format!(
+		"could not connect after {tries} tries: {why}. nspired stopped trying, as each try resets the USB port. \
+		 Unplug the calculator, make sure it is on and on its home screen, and plug it in again."
+	)
+}
+
 fn open_failed(shared: &Shared, t: &mut Table, port: &str, err: &Error) {
-	if !t.entries.contains_key(port) {
-		return;
-	}
-	// Permission and busy fail before the port reset, every other failure after it.
-	let failures = match err {
-		Error::Transport(TransportError::PermissionDenied(_) | TransportError::Busy(_)) => 0,
-		_ => {
-			let n = t.failed_opens.entry(port.to_owned()).or_default();
-			*n += 1;
-			*n
-		}
-	};
 	let Some(e) = t.entries.get_mut(port) else { return };
 	e.opening = false;
-	let (state, retry, message, urgent) = match err {
+	// Permission and busy fail before the port reset.
+	if matches!(
+		err,
+		Error::Transport(TransportError::PermissionDenied(_) | TransportError::Busy(_))
+	) && let Some(n) = t.resets.get_mut(port)
+	{
+		*n = n.saturating_sub(1);
+	}
+	let failures = t.resets.get(port).copied().unwrap_or(0);
+	let problem = match err {
 		Error::Transport(TransportError::PermissionDenied(m)) => {
 			(DeviceState::PermissionDenied, Some(RETRY), m.clone(), true)
 		}
@@ -797,15 +808,7 @@ fn open_failed(shared: &Shared, t: &mut Table, port: &str, err: &Error) {
 			format!("{m}. nspired will take over the calculator when that program releases it."),
 			true,
 		),
-		_ if failures >= OPEN_TRIES => (
-			DeviceState::Failed,
-			None,
-			format!(
-				"could not connect after {failures} tries: {err}. nspired stopped trying, as each try resets the USB \
-				 port. Unplug the calculator, make sure it is on and on its home screen, and plug it in again."
-			),
-			true,
-		),
+		_ if failures >= OPEN_TRIES => (DeviceState::Failed, None, given_up(failures, &err.to_string()), true),
 		Error::Transport(TransportError::Disconnected) => (
 			DeviceState::Failed,
 			Some(Duration::from_secs(1)),
@@ -826,12 +829,26 @@ fn open_failed(shared: &Shared, t: &mut Table, port: &str, err: &Error) {
 			)
 		}
 	};
-	debug!("opening {port} failed: {err}; retrying in {retry:?} (None: not again until replugged)");
+	debug!(
+		"opening {port} failed: {err}; retrying in {:?} (None: not until unplugged)",
+		problem.1
+	);
+	report(shared, t, port, problem);
+}
+
+/// Show why `port` is not open, retry after `retry` (never when `None`), and notify an `urgent` problem once (giving
+/// up also after an earlier notice).
+fn report(
+	shared: &Shared,
+	t: &mut Table,
+	port: &str,
+	(state, retry, message, urgent): (DeviceState, Option<Duration>, String, bool),
+) {
+	let Some(e) = t.entries.get_mut(port) else { return };
 	let changed = e.state != state || e.message.as_deref() != Some(message.as_str());
 	e.state = state;
 	e.message = Some(message.clone());
 	e.retry_at = retry.map(|r| Instant::now() + r);
-	// Giving up is told even after an earlier failure was.
 	let notify = urgent && (!e.notified || retry.is_none());
 	if notify {
 		e.notified = true;
