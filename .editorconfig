@@ -18,6 +18,11 @@ indent_size = 2
 trim_trailing_whitespace = false
 
 # shfmt reads these; CI passes the same as -i 4 -ci -bn
-[{install,bump-version,*.sh,packaging/**}]
+[{install,bump-version,*.sh}]
+switch_case_indent = true
+binary_next_line = true
+
+# A pattern with a slash only matches from this folder, so it has a section of its own.
+[packaging/**]
 switch_case_indent = true
 binary_next_line = true
