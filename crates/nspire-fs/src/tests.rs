@@ -1319,6 +1319,8 @@ fn parallel_readers_of_uncached_documents_take_turns() {
 		}
 	};
 	assert_eq!(fs::read_dir(&dir).unwrap().count(), N);
+	// Cached, so a `df` elsewhere takes no place in the line meanwhile.
+	core.statfs().unwrap();
 	sim.hold();
 	sim.clear_frames();
 	let readers: Vec<_> = (0..N)
