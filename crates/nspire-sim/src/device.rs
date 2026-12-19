@@ -93,6 +93,8 @@ pub enum OpenRefusal {
 	PermissionDenied,
 	/// Another process or driver holds the device.
 	Busy,
+	/// The device stays on the bus but does not come back in time after the port reset of each open.
+	Lost,
 }
 
 pub(crate) type PresenceHook = Arc<dyn Fn(bool) + Send + Sync>;
@@ -832,6 +834,7 @@ impl SimCalculator {
 				));
 			}
 			Some(OpenRefusal::Busy) => return Err(TransportError::Busy("held by another process".into())),
+			Some(OpenRefusal::Lost) => return Err(TransportError::Disconnected),
 			None => {}
 		}
 		if d.busy_opens > 0 {
@@ -856,7 +859,7 @@ impl SimCalculator {
 	}
 
 	/// Make [`open`](Self::open), [`reopen`](Self::reopen) and [`crate::SimBus::open`] fail as on a device
-	/// without a udev rule or held by another process; `None` allows opening again.
+	/// without a udev rule, held by another process or lost after its port reset; `None` allows opening again.
 	pub fn set_open_refusal(&self, refusal: Option<OpenRefusal>) {
 		self.lock().open_refusal = refusal;
 	}

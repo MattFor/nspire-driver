@@ -268,6 +268,32 @@ fn busy_device_is_taken_over_when_released() {
 	h.ready(id);
 }
 
+/// A calculator on the bus that fails every open gets five tries (each resets its USB port), then nspired leaves
+/// it alone and asks for a replug; plugging it in again tries afresh.
+#[test]
+fn a_calculator_that_never_opens_gets_five_tries_until_replugged() {
+	let h = Harness::start();
+	let sim = SimCalculator::new(Model::NspireCx2TCas.profile());
+	sim.set_open_refusal(Some(OpenRefusal::Lost));
+	let id = h.attach_sim(&sim);
+	let devs = h.wait("giving up", |d| {
+		d.iter()
+			.any(|d| d.message.as_deref().is_some_and(|m| m.contains("after 5 tries")))
+	});
+	assert_eq!(devs[0].state, DeviceState::Failed);
+	let n = h.notes.wait_for("Cannot connect");
+	assert!(n.body.contains("plug it in again"), "{}", n.body);
+	// No sixth try, even though it would open now (the last retry was 1 s apart).
+	sim.set_open_refusal(None);
+	thread::sleep(Duration::from_millis(2500));
+	assert_eq!(h.usb.opens(), 0);
+	assert_eq!(h.daemon().devices()[0].state, DeviceState::Failed);
+	sim.unplug();
+	h.gone(id);
+	sim.plug();
+	h.ready(id);
+}
+
 #[test]
 fn flapping_connection_stays_consistent_and_warns_once() {
 	let h = Harness::start();

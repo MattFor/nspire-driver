@@ -17,6 +17,8 @@ The TI-Nspire daemon of nspire-driver, and the client library every other progra
 - **Inaccessible devices.** No permission (missing udev rule): state `permission_denied` with the exact fix, in a
   notification, in `devices` and in every error; the daemon retries every 3 s, so installing the rule is enough.
   Held by another program: state `busy`, checked without disturbing that program, taken over once released.
+  A calculator that fails to open for any other reason gets five tries, each with a USB port reset; then the
+  daemon stops and asks for a replug.
 - **Eject.** Unmounting from the file manager is respected: the calculator stays available to other programs
   and is mounted again when plugged in again.
 - **Notifications** over the freedesktop D-Bus interface: connected (name, model, OS, free space, an _Open_
