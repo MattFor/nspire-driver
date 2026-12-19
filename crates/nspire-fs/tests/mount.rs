@@ -107,26 +107,15 @@ struct Env {
 
 impl Env {
 	fn new(label: &str, profile: Profile, opts: MountOptions) -> Env {
-		Env::build(label, profile, opts, false, |_| {})
+		Env::with(label, profile, opts, |_| {})
 	}
 
 	/// Mounted after `setup` filled the calculator: desktop services (gvfsd-trash) may list a new mount at once,
-	/// and that listing stays cached for the TTL.
+	/// and that listing stays cached for the TTL. Transfer dialogs are dismissed, as in the daemon's mounts.
 	fn with(label: &str, profile: Profile, opts: MountOptions, setup: impl FnOnce(&SimCalculator)) -> Env {
-		Env::build(label, profile, opts, false, setup)
-	}
-
-	fn build(
-		label: &str,
-		profile: Profile,
-		opts: MountOptions,
-		dismiss_dialogs: bool,
-		setup: impl FnOnce(&SimCalculator),
-	) -> Env {
 		let sim = SimCalculator::new(profile);
 		setup(&sim);
 		let options = Options {
-			dismiss_dialogs,
 			time: TimeSource::Fixed(1_763_400_000),
 			..Options::default()
 		};
@@ -815,7 +804,7 @@ fn temporary_files_are_saved_when_the_calculator_goes() {
 #[test]
 fn transfer_dialogs_are_dismissed() {
 	need_fuse!();
-	let env = Env::build("dialogs", Model::NspireCx2TCas.profile(), opts(), true, |_| {});
+	let env = Env::new("dialogs", Model::NspireCx2TCas.profile(), opts());
 	fs::write(env.p("a.tns"), b"a").unwrap();
 	assert_eq!(fs::read(env.p("a.tns")).unwrap(), b"a");
 	fs::remove_file(env.p("a.tns")).unwrap();
