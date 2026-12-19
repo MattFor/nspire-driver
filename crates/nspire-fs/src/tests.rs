@@ -1270,6 +1270,95 @@ fn waiting_requests_take_turns_in_arrival_order() {
 	assert!(core.line.lock().unwrap().waiting.is_empty());
 }
 
+/// The same through the kernel, on a simulated CX II: many threads read documents that are not in memory (a
+/// parallel copy, an indexer). Each takes the calculator in the order it joined the line, none fails however
+/// long the earlier transfers take, and a cached listing answers meanwhile without a place in the line.
+#[test]
+fn parallel_readers_of_uncached_documents_take_turns() {
+	use std::fs;
+	if !std::path::Path::new("/dev/fuse").exists()
+		|| std::process::Command::new("fusermount3").arg("-V").output().is_err()
+	{
+		eprintln!("skipped: /dev/fuse or fusermount3 is not available");
+		return;
+	}
+	const N: usize = 16;
+	let doc = |i: usize| -> Vec<u8> { (0..20_000 + i).map(|b| (b * 31 + i) as u8).collect() };
+	let sim = nspire_sim::SimCalculator::new(nspire_sim::Model::NspireCx2TCas.profile());
+	for i in 0..N {
+		sim.add_file(&format!("/d{i}.tns"), &doc(i)).unwrap();
+	}
+	let options = nspire_link::Options {
+		dismiss_dialogs: false,
+		time: nspire_link::TimeSource::Fixed(1_763_400_000),
+		..nspire_link::Options::default()
+	};
+	let calc: crate::SharedCalculator = Arc::new(Mutex::new(Box::new(
+		nspire_link::Device::connect_with(sim.clone(), options).unwrap(),
+	)));
+	let base = std::env::var_os("NSPIRE_FS_TEST_DIR")
+		.map(PathBuf::from)
+		.unwrap_or_else(|| std::env::temp_dir().join("nspire-fs-tests"));
+	let dir = base.join(format!("line-{}", std::process::id()));
+	fs::create_dir_all(&dir).unwrap();
+	let opts = crate::MountOptions {
+		fs_name: "nspire-test".into(),
+		cache_ttl: Duration::from_secs(600),
+		show_in_file_managers: false,
+		recovery_dir: Some(base.join(format!("unsaved-{}", std::process::id()))),
+		..crate::MountOptions::default()
+	};
+	let mount = crate::mount(calc, &dir, opts).unwrap();
+	let core = Arc::clone(&mount.core);
+	let joined = || core.line.lock().unwrap().next;
+	let in_line = |before: u64, what: &str| {
+		let end = Instant::now() + Duration::from_secs(30);
+		while joined() == before {
+			assert!(Instant::now() < end, "{what} never joined the line");
+			thread::sleep(Duration::from_millis(1));
+		}
+	};
+	assert_eq!(fs::read_dir(&dir).unwrap().count(), N);
+	sim.hold();
+	sim.clear_frames();
+	let readers: Vec<_> = (0..N)
+		.map(|i| {
+			let before = joined();
+			let p = dir.join(format!("d{i}.tns"));
+			let reader = thread::spawn(move || fs::read(p));
+			// In line before the next one starts: the order of their arrival is then known.
+			in_line(before, &format!("d{i}.tns"));
+			reader
+		})
+		.collect();
+	let before = joined();
+	assert_eq!(fs::read_dir(&dir).unwrap().count(), N);
+	assert_eq!(joined(), before, "the cached listing waited for the calculator");
+	sim.release();
+	for (i, r) in readers.into_iter().enumerate() {
+		assert_eq!(r.join().unwrap().unwrap(), doc(i), "d{i}.tns");
+	}
+	// The order in which the requests for the documents went to the calculator.
+	let sent: Vec<Vec<u8>> = sim
+		.frames()
+		.into_iter()
+		.filter(|f| f.direction == nspire_sim::Direction::Out)
+		.map(|f| f.data)
+		.collect();
+	let first = |i: usize| {
+		let name = format!("d{i}.tns").into_bytes();
+		sent.iter()
+			.position(|d| d.windows(name.len()).any(|w| w == name))
+			.unwrap_or(usize::MAX)
+	};
+	let order: Vec<usize> = (0..N).map(first).collect();
+	assert!(order[0] != usize::MAX, "no request names d0.tns");
+	assert!(order.windows(2).all(|w| w[0] < w[1]), "served out of order: {order:?}");
+	assert!(core.line.lock().unwrap().waiting.is_empty());
+	drop(mount);
+	let _ = fs::remove_dir(&dir);
+}
+
 #[test]
 fn concurrent_readers_and_writers() {
 	let fake = Fake::new();
