@@ -6,6 +6,8 @@ pkgdesc='Plug-and-play support for TI-Nspire calculators'
 arch=(x86_64 aarch64)
 url='https://github.com/MattFor/nspire-driver'
 license=(MIT)
+# makepkg's LTO flags turn ring's C objects into GCC bitcode, which rustc's link cannot read.
+options=('!lto')
 depends=(fuse3 gcc-libs glibc)
 makedepends=(cargo)
 optdepends=('shared-mime-info: file managers know .tns files by name')
