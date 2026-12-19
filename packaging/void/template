@@ -2,7 +2,7 @@
 # For self-builds: copy to srcpkgs/nspire-driver/template in a void-packages checkout, run
 # `xgensum -i srcpkgs/nspire-driver/template`, then `./xbps-src pkg nspire-driver`. Not submitted to void-packages.
 pkgname=nspire-driver
-version=0.1.0
+version=1.0.0
 revision=1
 build_style=cargo
 make_install_args="--path crates/nspire-cli"

@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.0.0] - 18:09 CET 19-12-2026
 
 ### Added
 
@@ -67,3 +67,5 @@
 - A folder rename that would make a path inside it longer than 200 bytes is refused before anything changes.
 - `nspired` logs its stop once, and no `statx` warning for each mounted calculator.
 - serde_json 1.0.157, for RUSTSEC-2026-0649 and two more advisories.
+
+[1.0.0]: https://github.com/MattFor/nspire-driver/releases/tag/v1.0.0

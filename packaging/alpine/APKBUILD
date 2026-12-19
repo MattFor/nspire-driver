@@ -1,6 +1,6 @@
 # Maintainer: MattFor <mattfor@relaxy.xyz>
 pkgname=nspire-driver
-pkgver=0.1.0
+pkgver=1.0.0
 pkgrel=0
 pkgdesc="Plug-and-play support for TI-Nspire calculators"
 url="https://github.com/MattFor/nspire-driver"

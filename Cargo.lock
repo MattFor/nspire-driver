@@ -1045,7 +1045,7 @@ checksum = "61807f77802ff30975e01f4f071c8ba10c022052f98b3294119f3e615d13e5be"
 
 [[package]]
 name = "nspire-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -1065,7 +1065,7 @@ dependencies = [
 
 [[package]]
 name = "nspire-fs"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "fuser",
  "libc",
@@ -1076,7 +1076,7 @@ dependencies = [
 
 [[package]]
 name = "nspire-link"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "log",
  "nspire-sim",
@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "nspire-sim"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "nspire-link",
  "proptest",
@@ -1096,7 +1096,7 @@ dependencies = [
 
 [[package]]
 name = "nspire-tns"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "crc32fast",
  "des",
@@ -1109,7 +1109,7 @@ dependencies = [
 
 [[package]]
 name = "nspire-update"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "crc32fast",
  "log",
@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "nspire-wine"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.4.3",
  "hmac",
@@ -1140,7 +1140,7 @@ dependencies = [
 
 [[package]]
 name = "nspired"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "env_logger",
  "futures-core",

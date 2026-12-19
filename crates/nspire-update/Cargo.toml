@@ -21,7 +21,7 @@ test-server = []
 crc32fast = "1"
 log = "0.4.35"
 miniz_oxide = "0.9"
-nspire-link = { path = "../nspire-link", version = "0.1.0" }
+nspire-link = { path = "../nspire-link", version = "1.0.0" }
 serde_json = "1"
 thiserror = "2"
 # rustls with ring and the webpki root store; no gzip (OS images are sent as they are).

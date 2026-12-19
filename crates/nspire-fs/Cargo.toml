@@ -18,7 +18,7 @@ categories = ["filesystem", "hardware-support"]
 fuser = { version = "=0.19.0", default-features = false }
 libc = "0.2"
 log = "0.4.35"
-nspire-link = { path = "../nspire-link", version = "0.1.0", default-features = false }
+nspire-link = { path = "../nspire-link", version = "1.0.0", default-features = false }
 
 [dev-dependencies]
 nspire-sim = { path = "../nspire-sim" }

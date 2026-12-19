@@ -2,7 +2,7 @@
 # Installs the static programs of a GitHub release.
 pkgname=nspire-driver-bin
 _pkgname=nspire-driver
-pkgver=0.1.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc='Plug-and-play support for TI-Nspire calculators (prebuilt)'
 arch=(x86_64 aarch64)
