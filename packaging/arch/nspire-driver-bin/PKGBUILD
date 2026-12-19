@@ -1,0 +1,25 @@
+# Maintainer: MattFor <mattfor@relaxy.xyz>
+# Installs the static programs of a GitHub release.
+pkgname=nspire-driver-bin
+_pkgname=nspire-driver
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Plug-and-play support for TI-Nspire calculators (prebuilt)'
+arch=(x86_64 aarch64)
+url='https://github.com/MattFor/nspire-driver'
+license=(MIT)
+depends=(fuse3)
+optdepends=('shared-mime-info: file managers know .tns files by name')
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+backup=(etc/xdg/autostart/nspired.desktop)
+source_x86_64=("$url/releases/download/v$pkgver/$_pkgname-x86_64-unknown-linux-musl-v$pkgver.tar.gz")
+source_aarch64=("$url/releases/download/v$pkgver/$_pkgname-aarch64-unknown-linux-musl-v$pkgver.tar.gz")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  cd "$_pkgname-$CARCH-unknown-linux-musl-v$pkgver"
+  packaging/stage "$pkgdir" /usr .
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

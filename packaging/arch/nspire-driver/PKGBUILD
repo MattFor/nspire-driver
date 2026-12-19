@@ -1,0 +1,38 @@
+# Maintainer: MattFor <mattfor@relaxy.xyz>
+pkgname=nspire-driver
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Plug-and-play support for TI-Nspire calculators'
+arch=(x86_64 aarch64)
+url='https://github.com/MattFor/nspire-driver'
+license=(MIT)
+depends=(fuse3 gcc-libs glibc)
+makedepends=(cargo)
+optdepends=('shared-mime-info: file managers know .tns files by name')
+backup=(etc/xdg/autostart/nspired.desktop)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p nspire-cli -p nspired
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo test --frozen --workspace --features nspire-cli/sim,nspired/sim
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  packaging/stage "$pkgdir" /usr target/release
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

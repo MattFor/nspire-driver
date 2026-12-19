@@ -1,0 +1,41 @@
+# Maintainer: MattFor <mattfor@relaxy.xyz>
+pkgname=nspire-driver-git
+_pkgname=nspire-driver
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc='Plug-and-play support for TI-Nspire calculators (development version)'
+arch=(x86_64 aarch64)
+url='https://github.com/MattFor/nspire-driver'
+license=(MIT)
+depends=(fuse3 gcc-libs glibc)
+makedepends=(cargo git)
+optdepends=('shared-mime-info: file managers know .tns files by name')
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+backup=(etc/xdg/autostart/nspired.desktop)
+source=("git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_pkgname"
+  git describe --long --tags --abbrev=7 2>/dev/null | sed 's/^v//; s/\([^-]*-g\)/r\1/; s/-/./g' \
+    || printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd "$_pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_pkgname"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p nspire-cli -p nspired
+}
+
+package() {
+  cd "$_pkgname"
+  packaging/stage "$pkgdir" /usr target/release
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

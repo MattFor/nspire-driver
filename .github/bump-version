@@ -1,9 +1,11 @@
 #!/bin/sh
 # Run by `release` with the new version, which only edits [package] tables: this workspace keeps its version in
-# [workspace.package], in the version requirements next to the internal path dependencies and in the Void template.
+# [workspace.package], in the version requirements next to the internal path dependencies and in the distribution
+# recipes (the -git PKGBUILD computes its own).
 set -eu
 cd "$(dirname "$0")/.."
 sed -i "/^\[workspace\.package\]/,/^\[/ s/^version = \".*\"/version = \"$1\"/" Cargo.toml
 sed -i "s/\(path = \"\.\.\/nspire[a-z-]*\", version = \"\)[^\"]*/\1$1/" crates/*/Cargo.toml
 sed -i "s/^version=.*/version=$1/" packaging/void/template
+sed -i "s/^pkgver=.*/pkgver=$1/" packaging/arch/nspire-driver/PKGBUILD packaging/arch/nspire-driver-bin/PKGBUILD packaging/alpine/APKBUILD
 cargo update --workspace --offline --quiet

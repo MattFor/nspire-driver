@@ -1,0 +1,33 @@
+# Maintainer: MattFor <mattfor@relaxy.xyz>
+pkgname=nspire-driver
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Plug-and-play support for TI-Nspire calculators"
+url="https://github.com/MattFor/nspire-driver"
+arch="x86_64 aarch64"
+license="MIT"
+depends="fuse3"
+makedepends="cargo"
+subpackages="$pkgname-doc $pkgname-bash-completion $pkgname-zsh-completion $pkgname-fish-completion"
+# net: cargo fetches the crates.
+options="net"
+source="$pkgname-$pkgver.tar.gz::https://github.com/MattFor/nspire-driver/archive/refs/tags/v$pkgver.tar.gz"
+
+prepare() {
+	default_prepare
+	cargo fetch --locked --target="$CTARGET"
+}
+
+build() {
+	cargo build --frozen --release -p nspire-cli -p nspired
+}
+
+check() {
+	cargo test --frozen --workspace --features nspire-cli/sim,nspired/sim
+}
+
+package() {
+	packaging/stage "$pkgdir" /usr target/release
+}
+
+# `abuild checksum` writes sha512sums once the release tarball exists.
