@@ -1444,15 +1444,65 @@ Not observed yet: window settings.
 `qn:rlbl idnt="n" crct="true"` answers), `qn:open case="0"` (open response: `qn:mtxt`, `qn:rstr`, `qn:rsft`),
 `qn:srsp`, `qn:lout`, `qn:vinfo` **[files]**. `crct="true"` marks the correct answer.
 
+Element tree as TI's serializer writes it **[TI]** (static reading):
+
+- `qn:ques tmpl="N" vers="2.0"`: one body, then `qn:srsp`, `qn:vinfo`, `qn:lout`. `tmpl` is an integer 0 to
+  32768.
+- Each body starts with `qn:mtxt`, the question as r2dtotree. `qn:mltc type="1|2"`: one or several choices, one
+  `qn:rlbl idnt="n"` per choice, `crct="true"` only on correct ones. `qn:open case="0|1"`: open response with
+  `qn:rstr` and `qn:rsft`. `qn:expn` (`type sywk stno eval eqve`) and `qn:equa` (`type sywk prev stno eqno eqve`):
+  `qn:crct` with `qn:xact` (the accepted answer), for `qn:expn` also `qn:tolr` and `qn:crcp`. `qn:chem`:
+  `qn:crct/qn:xact`. `qn:coor type prev show eqve`: points. `qn:list nlst`: lists. `qn:scrp`: a script question.
+- `qn:srsp` holds `qn:frsp`, the response. `qn:vinfo` holds `qn:rfmt`, `qn:vnam`, `qn:lnam`, `qn:ouid`; `qn:lout`
+  holds `qn:pcnt`, `qn:ornt`.
+
+Saved form after TI 6.3 opened and saved a Question page **[TI]**:
+
+- Widget children before `qn:ques`: `qn:mFlags` 0, `qn:value` 7, `qn:cry` 0, `qn:legal` none, `qn:schk`,
+  `qn:guid` (32 upper-case hex digits). `qn:schk` is `true` when `Document.xml/settings/assessmentMode` is 1
+  (self-check), `false` when it is 0. TI rewrites each r2dtotree with a formatManager.
+- The response is in `qn:frsp` and in hidden variables of the problem (`f="256"`, `c="0"`). TI writes them on
+  save, also for a question with no answer. A name is `q`, the first 15 digits of the GUID, `.q`, 8 hex digits
+  and a suffix: lower case in `sym`, upper case in `vinfo`. `qn:lnam` is that name with suffix `_l0`; `qn:ouid` is
+  the GUID.
+
+| Question type      | `frsp`            | `rfmt`                 | Variables (`sym`)                                                     |
+|--------------------|-------------------|------------------------|-----------------------------------------------------------------------|
+| One choice         | `choice(2)`       | `choice(NAME_mcl)`     | `_mcl` `t="1"` `{2}`                                                  |
+| Several choices    | `choices({1,3})`  | `choices(NAME_mcl)`    | `_mcl` `t="1"` `{1,3}`                                                |
+| Open response      | `text("green")`   | `text(NAME_ors)`       | `_ors` `t="5"` `"green"`                                              |
+| Chemistry          | `text("H2O")`     | `text(NAME_ors)`       | `_ors` `t="5"` `"H2O"`                                                |
+| Expression         | `expression(5)`   | `expression(NAME_ex2)` | `_ex1` `t="5"` `""`, `_ex2` `t="5"` `"5"`; `vinfo` names both         |
+| Equation (`y=2*x`) | `equation(y=2*x)` | `equation(y=NAME_eq2)` | `_eq1` to `_eq6` `t="6"`, `<p>x</p>`; `_eq2` is `2*x`, the others `_` |
+
+- An open response with no answer yet keeps `qn:rstr` and `qn:rsft` as `text("")`; `qn:lout` is
+  `<qn:pcnt>0.000000</qn:pcnt><qn:ornt>0</qn:ornt>`.
+- Not known: the form TI needs for `qn:coor` and `qn:list` bodies. Hand-made ones made TI 6.3 crash on open.
+
 ### 7.10 Vernier DataQuest (`urn:TI.vstAppC1W`)
 
 `app type="18"` with `graphView`, `tblv`, `mtrv`, start/stop settings; data in `sym` lists such as
-`run1.time` with `f="262144"` **[files]**. Not decoded here.
+`run1.time` with `f="262144"` **[files]**.
+
+- The page widget holds only the views: `vst:app type="18"` with `vst:view`, `vst:mtrv` (meter), `vst:graphView`
+  (per graph a `vst:axis` with label, range and ticks) and `vst:tblv/vst:table` (a `vst:tableinfo` per column)
+  **[files]**.
+- The data is in the problem's `<controller><controller xmlns:vst="urn:vstController" type="3">`: `vst:dataWorld`,
+  then per run `vst:dataSetPrettyName` and `vst:dataSet`, and per column `vst:dataColumnPrettyName` and
+  `vst:dataColumn` with `vst:unit`, `vst:prec`, `vst:rmin`, `vst:rmax`, `vst:expr` (calculated column) and
+  `vst:cels` (cells as `0-1;"1.000000000",…`). `sym` mirrors each column as a list `runN.name` (`t="1"`,
+  `f="262144"`) and the meter as numbers `meter.name` (`t="3"`) **[files]**.
+- `vst:view` 1 shows the Meter view, 2 the Graph view **[TI]**; Table is probably 3 **[inferred]**.
+- TI 6.3 saves `vst:dataSet` with `type` 17 and `vst:dataColumn` with `type` 18 (Getting Started has 16 and 17),
+  and a new `laststmp`; the data stays the same **[TI]**.
+- Meter details come from `vst:dataCollection`: `mode` 1 is Time Based, `tbi` the seconds between samples, `tbd`
+  the duration **[TI]**.
 
 ### 7.11 Widgets (`/MyWidgets`)
 
 A widget is an ordinary one-page document saved in `/MyWidgets`; TI's Stopwatch is a single `TI.ScriptApp`
-page, version `0600` **[files]**.
+page, version `0600` **[files]**. Insert ▸ Widget puts page 1 of the widget document after the current page; the
+copy gets a new `sc:guid`, and `sc:schk` follows the document it goes into **[TI]**.
 
 ### 7.12 Images
 
