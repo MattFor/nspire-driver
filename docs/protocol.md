@@ -228,7 +228,8 @@ disconnect would wait on the silent handheld for another 60 s of resends. It res
 next request instead, and a late reply dies with the reset. A link that dies without leaving USB is then
 reported after the reply wait (62 s, 152 s while a GetFile waits for its first data), or after 60 s of resends
 when the request itself gets no ACK. A caller may stop a wait sooner (`Calculator::set_cancel`, checked every
-250 ms); the link is then reset the same way. An OS installation is never stopped. [inferred]
+250 ms); the link is then reset the same way. A download also stops between two chunks, without a reset (§12.5).
+An OS installation is never stopped. [inferred]
 
 ### 2.8 Sleep, unplug, reconnect
 
@@ -1044,6 +1045,20 @@ OUT FF 00                     no reply
 
 Size at offset 11 of the `03` reply. Chunks: 1440-byte packets (NNSE), 254-byte packets (classic). After the
 transfer the handheld sends the notification of §12.10. [HW] [HW-c2]
+
+To stop a download, the receiver sends a status between two chunks and reads on until it is repeated:
+
+```
+IN  05 <chunk>
+OUT FF 0D                     operation cancelled
+IN  05 <chunk> ...            only what was already on its way
+IN  FF 0D                     repeated: the sender has stopped
+```
+
+TI's sender looks for a waiting two-byte `FF xx` before each write, repeats it and ends the transfer with that
+status. After its last chunk it takes the status as the final one and sends nothing. TI's receiver drops the chunks
+that still come and waits up to 62 s for any two-byte `FF xx`. [TI] `nspire-link` waits 2 s, then resets the link.
+Not yet seen on a handheld, nor is the dialog it shows after a stop.
 
 ### 12.6 Delete, create, rename, copy
 

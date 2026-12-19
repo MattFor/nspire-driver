@@ -407,6 +407,7 @@ impl Device {
 				}
 				return self.notify_file_done();
 			}
+			Some(Session::GetDone { .. }) if d.len() == 2 && d[0] == 0xFF => return self.stop_get(req, d[1]),
 			Some(Session::Put { .. } | Session::GetStart { .. } | Session::GetDone { .. }) => {
 				// Anything else abandons the transfer and is handled as a new request.
 				self.sessions.remove(&key);
@@ -562,6 +563,20 @@ impl Device {
 			if i == 0 && self.faults.take(|f| *f == Fault::DisconnectAt(Phase::FileDownload)) {
 				self.disconnect_after_last();
 			}
+		}
+	}
+
+	/// A status from the host while a GetFile sends: TI's sender looks for one before each chunk, repeats it and
+	/// stops. After the last chunk it is the final status, which gets no answer.
+	fn stop_get(&mut self, req: &NavPacket, code: u8) {
+		self.sessions.remove(&(req.src_sid, SID_FILES));
+		let before = self.out.len();
+		self.out.retain(|o| {
+			!matches!(&o.kind, OutKind::Nav { src_sid: SID_FILES, dst_sid, data, .. }
+				if *dst_sid == req.src_sid && data.first() == Some(&0x05))
+		});
+		if self.out.len() < before {
+			self.status(req, code, Duration::ZERO);
 		}
 	}
 

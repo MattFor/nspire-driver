@@ -1030,6 +1030,89 @@ fn bare_usb_needs_zero_length_packets() {
 
 // ----- regressions -----
 
+/// Download `/big.tns` and stop once `at` bytes are here; `then` runs at that moment.
+fn stop_download(dev: &mut Device<SimCalculator>, at: u64, then: &dyn Fn()) {
+	let stop = Arc::new(AtomicBool::new(false));
+	let s = Arc::clone(&stop);
+	dev.set_cancel(Some(Arc::new(move |_| s.load(Ordering::Relaxed))));
+	let e = dev
+		.read_file("/big.tns", &mut |p| {
+			assert!(!stop.load(Ordering::Relaxed), "a chunk after the stop");
+			if p.done >= at {
+				stop.store(true, Ordering::Relaxed);
+				then();
+			}
+		})
+		.expect_err("stopped");
+	assert!(
+		matches!(&e, Error::Transport(TransportError::Io(m)) if m.contains("cancelled")),
+		"{e}"
+	);
+	dev.set_cancel(None);
+}
+
+/// A download that stops between two chunks leaves the calculator as a whole one does: the same requests afterwards
+/// take the same frames (so no reset), no dialog stays open and nothing restarts.
+#[test]
+fn a_stopped_download_leaves_the_link_as_a_whole_one_does() {
+	const SIZE: usize = 100_000;
+	for p in both() {
+		let frames_after = |stop_at: Option<usize>| {
+			let sim = SimCalculator::new(p.clone());
+			let options = Options {
+				dismiss_dialogs: true,
+				..opts()
+			};
+			let mut dev = Device::connect_with(sim.clone(), options).expect("handshake");
+			sim.add_file("/big.tns", &data(SIZE)).unwrap();
+			match stop_at {
+				Some(at) => stop_download(&mut dev, at as u64, &|| {}),
+				None => assert_eq!(dev.read_file("/big.tns", &mut |_| {}).unwrap().len(), SIZE),
+			}
+			assert_eq!(sim.dialog(), None);
+			// The handheld reports a whole download to the host up to a second later.
+			sim.advance(Duration::from_secs(2));
+			dev.info().unwrap();
+			sim.clear_frames();
+			dev.info().unwrap();
+			assert_eq!(dev.list_dir("/").unwrap().len(), 1);
+			assert_eq!(dev.read_file("/big.tns", &mut |_| {}).unwrap(), data(SIZE));
+			dev.write_file("/new.tns", &data(5000), &mut |_| {}).unwrap();
+			assert_eq!(sim.file("/new.tns").unwrap(), data(5000));
+			dev.screenshot().unwrap();
+			assert_eq!((sim.dialog(), sim.reboot_count(), sim.node_resets()), (None, 0, 0));
+			out_frames(&sim)
+		};
+		let whole = frames_after(None);
+		// The first chunk, the middle, and with only the last chunk to come.
+		for at in [1, SIZE / 2, SIZE - p.chunk_size()] {
+			assert_eq!(frames_after(Some(at)), whole, "{:?} stopped at {at}", p.family());
+		}
+	}
+}
+
+/// A handheld that falls silent at the stop does not hold the caller; the next request resets the link and works.
+#[test]
+fn a_stopped_download_does_not_wait_for_a_silent_handheld() {
+	for p in both() {
+		let (sim, mut dev) = connect(p);
+		sim.add_file("/big.tns", &data(100_000)).unwrap();
+		let from = std::cell::Cell::new(Duration::ZERO);
+		stop_download(&mut dev, 1, &|| {
+			sim.inject(Fault::Stall);
+			from.set(sim.now());
+		});
+		assert!(
+			sim.now() - from.get() < Duration::from_secs(4),
+			"{:?}",
+			sim.now() - from.get()
+		);
+		sim.clear_faults();
+		assert_eq!(dev.read_file("/big.tns", &mut |_| {}).unwrap(), data(100_000));
+		assert_eq!(sim.reboot_count(), 0);
+	}
+}
+
 fn out_frames(sim: &SimCalculator) -> usize {
 	sim.frames().iter().filter(|f| f.direction == Direction::Out).count()
 }

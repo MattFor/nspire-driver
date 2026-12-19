@@ -200,8 +200,8 @@ impl Client {
 					done: field("done"),
 					total: field("total"),
 				});
-				// Progress keeps `read` from timing out, so a download asks here. Leaving ends nothing early on
-				// the handheld: the daemon only stops at a pause, as for a client that exits.
+				// Progress keeps `read` from timing out, so a download asks here. The daemon sees the closed
+				// connection and stops the download at its next chunk.
 				if op == Op::ReadFile && self.cancel.as_ref().is_some_and(|c| c(Duration::ZERO)) {
 					let _ = self.stream.shutdown(std::net::Shutdown::Both);
 					return Err(cancelled());

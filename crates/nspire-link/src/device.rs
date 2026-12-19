@@ -12,7 +12,7 @@ use crate::link::{Link, LinkConfig, TimeSource};
 use crate::packet::{Packet, addr, sid};
 use crate::path;
 use crate::screen;
-use crate::services::{self, NO_MORE_ENTRIES, OK, file, status, status_error};
+use crate::services::{self, CANCELLED, NO_MORE_ENTRIES, OK, file, status, status_error};
 use crate::transport::{Family, Transport, TransportError};
 use crate::types::{DeviceInfo, DirEntry, EntryKind, Key, Progress, Screenshot, Version};
 
@@ -75,6 +75,8 @@ const DIALOG_SILENCE: Duration = Duration::from_secs(2);
 /// Silence that ends an upload once its last chunk is out. The handheld then keeps the whole file, so a stop
 /// there would only leave its dialog open. Short, so that a stopped call still ends in time.
 const UPLOAD_END_SILENCE: Duration = Duration::from_secs(2);
+/// How long the handheld gets to end a download that the caller stops.
+const STOP_WAIT: Duration = Duration::from_secs(2);
 /// CX II extended device-info records may be unknown to other OS versions, which then never answer.
 const EXTENDED_TIMEOUT: Duration = Duration::from_millis(1500);
 /// No calculator folder holds this many entries; a device that keeps sending them is broken.
@@ -200,6 +202,30 @@ impl<T: Transport> Session<'_, T> {
 			Some(OK) => Ok(()),
 			Some(code) => Err(status_error(code, op, path)),
 			None => Err(unexpected(op, path, &d)),
+		}
+	}
+
+	/// Stop a download with `left` bytes to come, between two chunks and the way TI's software does: `FF 0D`,
+	/// which the handheld repeats once it has stopped sending. It reads a stop that comes after its last chunk as
+	/// the final status and says no more. The session then closes as after a whole download. A handheld that does
+	/// not stop in time breaks the link, so the next request resets it.
+	fn stop_download(&mut self, mut left: u64) {
+		let caller = self
+			.link
+			.set_cancel(Some(Arc::new(|quiet: Duration| quiet >= STOP_WAIT)));
+		let deadline = crate::link::deadline(STOP_WAIT);
+		let mut stopped = self.send(vec![0xFF, CANCELLED]);
+		while stopped.is_ok() && left > 0 {
+			match self.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+				Ok(d) if status(&d).is_some() => break,
+				Ok(d) => left = left.saturating_sub((d.len() as u64).saturating_sub(1)),
+				Err(e) => stopped = Err(e),
+			}
+		}
+		self.link.set_cancel(caller);
+		if let Err(e) = stopped {
+			warn!("the calculator did not stop its download: {e}");
+			self.link.set_broken();
 		}
 	}
 
@@ -656,6 +682,7 @@ impl<T: Transport> Calculator for Device<T> {
 		let path = path::validate(path)?;
 		let request = path::request(&[file::GET, file::DOCUMENT], &[path], &[])?;
 		let dismiss = self.dismissing();
+		let mut stopped = false;
 		let data = self.session(sid::FILE, |s| {
 			s.send(request)?;
 			let head = s.recv_cmd(file::PUT, "read", path)?;
@@ -689,14 +716,21 @@ impl<T: Transport> Calculator for Device<T> {
 					done: data.len() as u64,
 					total,
 				});
+				// A flowing download never pauses long enough for the link to ask the caller's check.
+				let left = total - data.len() as u64;
+				if left > 0 && s.link.stop_requested() {
+					s.stop_download(left);
+					stopped = !s.link.is_broken();
+					return Err(crate::link::cancelled());
+				}
 			}
 			s.send(vec![0xFF, OK])?;
 			Ok(data)
-		})?;
-		if dismiss {
+		});
+		if dismiss && (data.is_ok() || stopped) {
 			self.dismiss_dialog();
 		}
-		Ok(data)
+		data
 	}
 
 	fn write_file(&mut self, path: &str, data: &[u8], progress: &mut dyn FnMut(Progress)) -> Result<()> {

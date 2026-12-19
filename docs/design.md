@@ -138,19 +138,20 @@ never hold up other work. What can wait how long:
 
 - A reply that does not come in time is waited for once. The session is not closed (its disconnect would wait on
   the silent handheld again); the next request resets the link, so no late reply is read as its own.
-- `Calculator::set_cancel` takes a check that runs before each request and every 250 ms while one waits, with how
-  long the calculator has been silent. `true` stops the request with a `TransportError::Io` error and resets the
-  link before the next one. `Device`, the daemon's handle and `nspired::Client` honour it; OS installation
+- `Calculator::set_cancel` takes a check that runs before each request, every 250 ms while one waits and after
+  each chunk of a download, with how long the calculator has been silent. `true` stops the request with a
+  `TransportError::Io` error. Between two chunks a download stops as TI's software stops one (protocol.md §12.5):
+  the handheld confirms, its dialog is closed, and the link goes on as after a whole download. A stop in any other
+  wait, or one that the handheld does not confirm within 2 s, resets the link before the next request. `Device`, the daemon's handle and `nspired::Client` honour it; OS installation
   ignores it, and so does the Esc that closes a transfer dialog after a successful transfer (about 3 s at most,
   or 2 s of silence): a stop there would leave the dialog open for the caller's next keys. From an upload's last
   chunk to its final status only 2 s of silence stop it: the handheld keeps the whole file by then, so a stop
-  there too would leave its dialog open. Chunks before the last still stop at a pause.
+  there too would leave its dialog open. Upload chunks before the last still stop at a pause.
 - The daemon cancels a request whose client closed its connection (Ctrl+C in the CLI, a cancelled MCP call, a
   closed desktop window): it checks the socket at each of those polls. `nspired::Client` with a cancel check
   closes its connection when the check says stop; the next call reconnects. A download through the daemon also
   asks the check at each progress frame, so a cancelled download returns at once while its data flows. The
-  daemon then lets the handheld finish that transfer, because a flowing transfer stops only at a pause; the
-  calculator stays busy for the rest of it.
+  daemon sees the closed connection at the next chunk and stops the download there.
 - What never blocks on a device: `nspire devices` and every status call, `watch`, the manager's table, and
   requests to other calculators. The Wine bridge lease waits like a request (then TI's software gets "busy").
 - The mount: a lookup, `getattr`, `opendir` or `statfs` waits at most 3 s for the calculator (2 s behind another

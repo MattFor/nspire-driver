@@ -277,15 +277,18 @@ fn a_client_that_leaves_ends_its_request() {
 }
 
 /// Progress frames keep a download's reply waits short, so the client asks its cancel check at each one: a
-/// cancelled download returns at once, and the daemon serves the next request.
+/// cancelled download returns at once, the daemon stops reading it from the calculator at its next chunk, and
+/// serves the next request.
 #[test]
 fn a_cancelled_download_returns_at_its_next_progress() {
 	use std::sync::Arc;
 	use std::sync::atomic::{AtomicBool, Ordering};
+	const SIZE: usize = 2_000_000;
 	let h = Harness::start();
 	let (sim, id) = h.attach(Model::NspireCx2TCas);
 	h.ready(id);
-	sim.add_file("/x/big.tns", &vec![7; 200_000]).unwrap();
+	sim.add_file("/x/big.tns", &vec![7; SIZE]).unwrap();
+	sim.clear_frames();
 	let mut c = client(&h);
 	let moving = Arc::new(AtomicBool::new(false));
 	let m = Arc::clone(&moving);
@@ -295,7 +298,15 @@ fn a_cancelled_download_returns_at_its_next_progress() {
 		other => panic!("{:?}", other.map(|d| d.len())),
 	}
 	c.set_cancel(None);
-	assert_eq!(c.read_file("/x/big.tns", &mut |_| {}).unwrap().len(), 200_000);
+	assert_eq!(c.read_file("/x/big.tns", &mut |_| {}).unwrap().len(), SIZE);
+	// The second download came whole, so the first one stopped early.
+	let from_calc: usize = sim
+		.frames()
+		.iter()
+		.filter(|f| f.direction == nspire_sim::Direction::In)
+		.map(|f| f.data.len())
+		.sum();
+	assert!(from_calc < 2 * SIZE, "{from_calc} bytes came from the calculator");
 }
 
 #[test]

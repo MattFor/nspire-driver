@@ -34,6 +34,8 @@ pub(crate) mod file {
 pub(crate) const OK: u8 = 0x00;
 /// Status `11`: no more directory entries.
 pub(crate) const NO_MORE_ENTRIES: u8 = 0x11;
+/// The host stops a download.
+pub(crate) const CANCELLED: u8 = 0x0D;
 
 /// The code of an `FF xx` status packet.
 pub(crate) fn status(data: &[u8]) -> Option<u8> {
