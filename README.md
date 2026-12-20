@@ -6,7 +6,7 @@
 
 Plug-and-play Linux support for TI-Nspire calculators: automount as a drive, CLI, screenshots, OS updates and a Wine bridge for TI's software.
 
-![A terminal running nspire devices, nspire tree and nspire info against a simulated TI-Nspire CX II CAS](docs/images/cli-session.png)
+![Two terminals against a simulated TI-Nspire CX II CAS: nspire devices, mkdir, put (Python programs and Notes) and tree, then cat previewing a Python document, info and backup](docs/images/cli-session.png)
 
 ## Features
 
