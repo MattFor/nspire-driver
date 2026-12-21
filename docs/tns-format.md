@@ -810,6 +810,14 @@ seven shapes, Proof) without a message and saved the same text and formats. On s
 again, joins one-run leaves into word leaves of several runs, re-wraps a long paragraph into one `1rtline` per
 laid-out line, and adds its default entry to runs that name none.
 
+**Slider [TI].** `<leaf name="1widgetNode" widgetType="2" id0="0" sliderString="…"></leaf>` stands between the `1word`
+leaves of a line. The attribute is the escaped XML of the fields of §7.7 "Sliders", without a prefix. `SliderX` and
+`SliderY` are 4, both ratios `0.000000`, and `SliderHeight` is 114.
+
+- `out/warn` of a math box lists the codes of its warnings: `{10009,10012}` **[TI]**.
+- TI writes `formatEntry` `cc` from the format and does not read it back, so it cannot carry the line colour of a
+  shape through a save **[TI]** (static reading).
+
 ### 7.2 Calculator (`TI.Scratchpad`)
 
 Children **[files]**: `sp:mFlags`, `sp:value`, `sp:auth` (current entry line, r2dtotree), then one `sp:erow`
@@ -919,6 +927,13 @@ Saved form **[TI]**:
   editor's own page or on the next page.
 - `sym` keeps a definition with 256 nested `If … EndIf` blocks, and TI runs it: a reader must not cap nesting at
   32.
+- A string in `pe:editor` is a node of its own between two `0text` leaves, the last of which can be empty:
+  `<node name="0mline">"<node name="0el"><leaf name="0text">TEXT</leaf></node>"</node>`. TEXT holds a quote as one
+  character; `sym` and `pe:laststoredexpr` double it. A quote in a plain `0text` leaf is a character of the text: TI
+  doubles it at the next store, and `Disp "a"` becomes `Disp ""*a*""`.
+- A one-line function (`f(x):=x^2+1`) has no `0func` node: the second row of `0mlstatement` holds the expression.
+  `pe:laststoredexpr` is `Define f(x)=`, a line feed and `x^(2)+1`; `pe:dirty` is 0.
+- After a store TI writes brackets as `0paren` leaves (`data` 0 and 2147483648). It also reads brackets in a text leaf.
 
 ### 7.5 Lua (`TI.ScriptApp`)
 
@@ -955,6 +970,26 @@ Luna's minimal form, which opens on CX II OS 6.2.0.333 **[src: Luna issues #34/#
   `hh_close_button16`, …: pairs of (BMP entry name, resource name) **[src: Vogtinator in Luna issue #14]**
   **[files]**.
 - `sc:cry` non-zero marks a protected (encrypted) script **[inferred]**; none in the corpus.
+- A new script page of TI 6.3 has `mFlags` 0, `value` 0, `cry` 0, `legal` none, `schk` false, a GUID, `_VER` `1:1` and
+  script version 34013703 **[TI]**.
+
+Metadata entries (`sc:mde`), read from TI's code **[TI]** (static reading):
+
+| Name    | `prop`       | Value                                                                                                          |
+|---------|--------------|----------------------------------------------------------------------------------------------------------------|
+| `_VER`  | `0x8000000`  | `1:1`                                                                                                          |
+| `TITLE` | `0x80010000` | the title                                                                                                      |
+| `REQAL` | `0x8000000`  | lowest API level that runs the script, `major:minor`; no entry when the user empties the field                 |
+| `TARAL` | `0x8000000`  | target API level, `major:minor`                                                                                |
+| `PERM`  | `0x8000000`  | bits: 1 unprotected, 2 view only, 4 run only, 8 locked; 0 also means unprotected; 2 and 4 come with 8 (10, 12) |
+| `PASSW` | `0x20000100` | Base64 of the SHA-1 of the password in UTF-8, in a further encoding that is not known                          |
+| `_RES`  | `0x4000000`  | the string list above                                                                                          |
+| `BLERQ` | not known    | one number; its meaning is not known                                                                           |
+
+- By `prop`: `0x8000000` is whole numbers joined with `:`, `0x4000000` a string list, `0x80000000` plain text.
+- `sc:state` holds the Lua text that the script's `on.save` returned.
+- TI puts one line before a script whose `version` low half is not `0x207` (Luna writes 512), so its error messages
+  count one line more there. Version 34013703 (API 2.7) has no such line.
 
 ### 7.6 Lists & Spreadsheet (`tabulator`)
 
@@ -1081,13 +1116,25 @@ string cell (`="{−0.314…,…}"`), taken from `stat.values` **[TI]**.
 
 **Row height [TI].** Actions ▸ Resize ▸ Resize Row Height stores
 `<tb:rowHeights><tb:rowHeight><tb:id>2</tb:id><tb:height>108</tb:height></tb:rowHeight></tb:rowHeights>` first in
-`tb:table`, before `tb:columns`; row 2 then shows about twice as high. The default height and the step of one key
-press are not known.
+`tb:table`, before `tb:columns`. The default height is 27, and one key press changes it by 27.
 
 **Table mode [TI].** Table ▸ Switch to Table sets `showingLnS` 0 and shows the page's function table. It switches
 also when the problem has no function, after a notice. Picking `f1` in an empty column's head stores the
 dependent column `<tb:formula>f1(x):=x*x</tb:formula>` and adds an empty dependent column, as the Graphs split
 table writes. Switching back sets `showingLnS` 1 and keeps the cells, the row heights and the function table.
+
+**Function table [TI].**
+
+- A Lists pane that Ctrl+T switches to a table beside a Graphs pane has no `variant`; a split-screen table has the one
+  of its graph (§7.7).
+- Resize Column Width goes in steps of 8. Maximize stores `columnWidth` 228 on a full page and 143 beside a Graphs
+  pane, Minimize 44.
+- `Independent: Ask` stores the typed rows as cells of the independent column, unevaluated: `<tb:rowId>1</tb:rowId>
+  <tb:formula>=1/2</tb:formula><tb:data>1/2</tb:data>`. They stay when Independent goes back to Auto.
+- `Dependent: Ask` stores the rows whose value shows as the column's `askCell` numbers, from 1 at the table's start.
+  Under Auto the list holds the rows in view.
+- A step of 0 is stored as `0.`. The table's columns are its own: a new graph adds none to a split-screen table that
+  had a column deleted, and Delete Column keeps the function and its graph.
 
 **Colour [files].** `tb:color version="2.0"` holds `tb:columns`, 52 hex digits, and on one page `tb:cells`, base64
 of 1041 zero bytes. One page has `F886` followed by zeros; the layout is not decoded.
@@ -1116,7 +1163,7 @@ Graph items, and a new Geometry page with points and a circle.
   `anim_y` 35, `fig`, then eleven empty `gg:wdgt` elements (`Container`, four `NewEditingLine`, four
   `EditingLine`, `TextEdit`, `Ambiguity`) **[TI]**.
 - `fig` holds `ver` 10, `objs` (the construction), `tool` (one element per tool, see below), then page fields:
-  `anim`, `w` 100, `h` 100, `vpx`, `vpy`, `geos` 1, `geou` cm, `mode` (1 Graphs, 2 Geometry), `trst`, `trmd`,
+  `anim`, `w` 100, `h` 100, `vpx`, `vpy`, `geos` 1, `geou` cm, `mode` (1 Graphs, 2 Geometry, 0 Geometry with the analytic window, 3 3D Graphing), `trst`, `trmd`,
   `trpi`, `trcm`, `bkgp`, `gcid`, `scle`, `rscl`, `dpik`, `qmax`, `prek`, `aspa`, `aspp`, `aspo`, `afsh`, `acod`.
 - `trst` is the Trace Step and `trmd` its source: Automatic is `trst` −1 (U+2212) with `trmd` 0, a step typed in
   Trace ▸ Trace Step is that step with `trmd` 1 (`0.25`), and Zoom – Decimal writes `0.1` with `trmd` 2. Zoom –
@@ -1304,6 +1351,100 @@ The other Analyze Graph items:
   the third dot, its left edge at the dot, bold, in the plot's colour.
 - TI opens a scatter plot written with `lbl_sp` `t` 0 and keeps its five objects on save. Not seen: the default
   marker, Zoom – Data's margin and `aazm` after it.
+
+More saved forms of these types **[TI]**:
+
+- Sequence: `iniv` is the first term, then U+F000 and `+0` when the term lies inside the window, `+1` when it lies
+  outside. Outside, the label's `stat` is 16 and the point's `dof` 0; inside they are 0 and 2. Without initial terms
+  `nini` is 0, `inis` and `iniv` are empty, there is no `point`, and `u2.initialterms` is `{}`.
+- The second number in a sequence's `<x>` is −1 for a body with `u1(n-1)` and 0 for one without. −2 for `u(n-2)` is
+  **[inferred]**. The body has its templates spelled out: `((n^(2))/(10))`.
+- Differential equation: `<x>` of `de1` lists, in order **[inferred]** from edited pairs: method, field (1 slope), axes,
+  plot start, end and step, field resolution, iterations, tolerance, the direction field's x, the number and the names
+  of the ticked unknowns, the number of conditions and each x₀, the number of unknowns and each y₀, `−1,4,1`, the
+  names of the two custom axes and the columns the curve plots. `y1'=0.2*y1` with (0, 1) is
+  `0,1,0,−10,10,0.1,14,1,0.001,0,1,"y1",1,0,1,1,−1,4,1,"","y1"1,2,`; without a condition the middle is `"y1",0,1,−1`.
+  `sym` also gets `y1p` (`<p>x,y1</p>`), and `de1` is `t="5"`, `f="1048576"`, `"DIFEQ"`.
+- A solved equation keeps its curve in the lists `de1.x_01`, `de1.y1_01_y` and `de1.y1p_01_y` and in the function
+  `de1.y1_01`, `interpolate(x,de1.x_01,de1.y1_01_y,de1.y1p_01_y)`. Its `graphdfq` has a label `y1_1` and a shown `point`
+  `pton_gdfq_it` (`n` 0, `xic` 0, `yic` 1).
+- Equation template: an `expression` `e1` (`xtpe` 4, `stat` 73744), a `graph_c` (`clab` e1) and a `label` `lbl_gc`. `cful`
+  names the form: `ellip_center(11,4,0,2)`, `hyp_e_w(0,2,0,1)`, `cir_center((−5),3,2)`.
+- Asymptotes of a conic: a `sequence` `conic_asympt` (`par` the graph), then per asymptote a `line` `obj_seq` (`alco`
+  3355647) and a `text` `equa_x`. Radius of a circle: a `segment` `conic_srad` (`ux` `uy` the direction of the click),
+  two `point`s `vx_subl`, a `number` `conic_nrad` and its `an_text_`.
+
+**3D Graphing [TI].** Every Graphs page has the objects `axes_3d`, `camera3d` and `ztrace3d` (ids 19 to 21), also in the
+2D view. The switch sets `mode` 3, `ToolGrapher/vis` 0 and `Tool3DGrapher/vis` 1. `Tool3DGrapher/dhs` lists the names
+used (`*z1**z2*`).
+
+- `camera3d`: `hang` is θ and `vang` Φ in radians (0.6109 and 2.7925 at the start), `dist` 1.9, `cidx` 4 the place in a
+  table of distances, `prsp` 1 orthographic.
+- `axes_3d`: `xmin` to `zmax` the ranges, `xsca` `ysca` `zsca` the scales, `asbx` the box, `asho` the axes, `aslg` the
+  legend. `ztrace3d`: `asho` 1 while the trace plane shows, `zpos` its height.
+- `z1(x,y)=…`: an `expression` (`xtpe` 0, `prms` `x,y`, `acol` 65536, `stat` 8208), a `graph3d` (`par` the expression) and a
+  `label` `lbl_g3d` (`ldis` 1 hides it). `sym` gets `z1` (`t="6"`, `<p>x,y</p>`).
+- `graph3d`: `alco` the lines, `afco` the top and `abco` the bottom colour, `atns` transparency (30), `ashd` shading
+  (50), `arex` `arey` resolution (21), `acmo` the colour mode, `adft` the format.
+- Colours are stored one step off in red: +1, or −1 for `FF`. Black is 65536 and blue 65791.
+
+**Geometry on a Graphs page [TI].** On a `mode` 1 page every length is in graph units, whatever `geos` and `geou` say:
+`circle_p` `r`, the place `t` along a line, `rect_pp` `d` and every `num`. The unit shows as `u` and `u²`.
+
+- Free point: `point` `pton_axes` (`par` the axes system) with `x` `y` in graph coordinates, beside its place on the page.
+  Point by Coordinates adds `xx` and `xy` (the typed expressions), `qy` 0 and `qr` 0; its two `coord_p` numbers then
+  hold the expressions in `tge`.
+- Point on a graph: `pton_g`, two `coord_p` numbers and a `text` `text_` with both numbers as `par`. A point on an axis is
+  `pton_a` without a text. On a line, ray or vector `pton_l` has `t` as a length along the unit vector, on a segment as
+  a fraction.
+- Crossings: a `sequence` and 16 `point` `obj_seq` (`i` 0 to 15). `pts_gg` is for two graphs, `pts_lg` for a line and a
+  graph, `pts_cg` for a circle and a graph; the graph comes last in `par`. A place without a crossing has `x` `y` 0.
+  The order of `i` is not left to right. Only the points of `pts_gg` have coordinates.
+- Tangent to a graph: `pton_g`, a `line` `tgline_p` and a `text` `equa_l` (`y=0.77x+4.75`). On a zero of the graph the
+  point is an `obj_seq` of the x axis and the graph. Perpendicular to an axis: `perpline_lp` (`par` the axis and the
+  point; `smrt` 1, `sm1` −6, `sm2` 6, `acst` 0).
+- The text of a measurement or a typed number is `an_text_` with `par` the number and the axes system; `px` `py` is its
+  top left corner in graph coordinates. A free text has only the axes system as `par` and `atta` 0.
+- An attached text (`atta` 1) is kept inside the page, one with `atta` 0 follows `px` `py`. Zoom changes only the cached
+  places on the page.
+- Angles follow `gg_graphang` (0 is the document's angle), not `gg_geomang`; `num` is in that unit.
+- View ▸ Plane Geometry sets `mode` 2, `ToolScale/vis` 1, `ToolGrapher/vis` 0, `fsmo` 1 and the small axes rectangle
+  (`srfw` 9.6, `srfh` 7.104). Graphing puts them back. Objects of the other view stay in the file and are not drawn.
+
+**Sliders [TI].** A slider is a `wdgt type="Slider" ver="2.0"` among the embedded widgets of a page, with the page's
+prefix: `gg` on Graphs and Geometry pages, right after the `Container` widget, and `dg` on Data & Statistics pages, after
+the ten `D2EditorVtbl` widgets. A Notes page holds it in a leaf (§7.1). Children in TI's order, with the values of a new
+slider:
+
+| Element                                                 | New                | Meaning                                                                                    |
+|---------------------------------------------------------|--------------------|--------------------------------------------------------------------------------------------|
+| `SliderVersion`                                         | `3.0`              | version of the fields                                                                      |
+| `SliderName`                                            | `v1`               | the variable                                                                               |
+| `SliderX`, `SliderY`                                    | `228`, `53`        | left and top edge in handheld pixels                                                       |
+| `SliderOrientation`                                     | `0`                | 0 horizontal, 1 vertical                                                                   |
+| `SliderAnimate`                                         | `0`                | 1 while it moves by itself; the document then opens so                                     |
+| `SliderShowVar`, `SliderShowScale`                      | `1`, `1`           | variable and scale shown                                                                   |
+| `SliderDisplayDigits`, `SliderNumberDigits`             | `1`, `3`           | Display Digits, kind and count                                                             |
+| `SliderValue`, `SliderMin`, `SliderMax`, `SliderStep`   | `1` `-5` `5` `0`   | expressions, with an ASCII minus in a new slider; step 0 is Automatic                      |
+| `SliderRatioX`, `SliderRatioY`                          | `0.716981` `0.25…` | X / 318 and Y / 212, six decimals                                                          |
+| `SliderMinimized`                                       | `0`                | 1 minimized                                                                                |
+| `SliderAuto`                                            | `0`                | use not known                                                                              |
+| `SliderTrackSize`                                       | `56`               | length of the track in handheld pixels                                                     |
+| `SliderLockedOnSerialization`, `SliderVarNameIsDeleted` | `0`, `0`           | state of the variable when saved                                                           |
+| `SliderHeight`, `SliderWidth`                           | `82`, `56`         | size of the box; a horizontal slider has its width in `SliderHeight`, minimized 56         |
+| `SliderStyle`                                           | `0`                | 1 vertical, 2 minimized                                                                    |
+| `SliderSnapTo`                                          | `0`                | 1 with a step of its own                                                                   |
+| `SliderResult`                                          | `4`                | Display Digits as one number: 0 Auto, 1 Float, 2 to 13 Float 1 to 12, 14 to 26 Fix 0 to 12 |
+| `SliderNumDec`                                          | `3`                | the count of `SliderResult`, −1 for Auto                                                   |
+
+The variable is stored like every other variable of the problem. A new slider stores `1`; one that moved stores a
+decimal (`3.`), in the variable and in `SliderValue`.
+
+**Picture behind a page [files].** A Graphs page keeps its picture as `gg:wdgt type="Image"` right after `gg:fig`, before
+the `Container` widget: `path`, `name`, `width` `height` (the picture's own size), `crop`, `scfactorw` `scfactorh`,
+`ratiox` `ratioy` `ratiow` `ratioh`, `transp` 0, `appstate` −1, `ispinned` 0, `bg` 1. The ratios are parts of the
+318 × 212 page from its top left corner. The same page has `icmode`, `isx`, `isy`, `isw`, `ish`, `imgx` and `imgy` between
+`fig` and the picture.
 
 **Attributes and the View menu [TI].**
 
@@ -1601,8 +1742,34 @@ are the last children of `PlotInstance`.
 - `FunctionType` values: XYMovable 0, LstSqrLine 1, XMovable 2, YMovable 3, UserValue 4, StatValue 5,
   UserFunction 6, RegressionFunction 7, StatFunction 8, TestFunction 9, QuantileFunction 11.
 
-Not observed yet: window settings, the window after Bin Settings ▸ Equal Bin Width, and Show All Labels on: TI
-wrote only `allLabelsShowing` 0, and Nspire Desktop writes 1 for it **[inferred]**.
+**Window, histogram and other plot options [TI].**
+
+- A page keeps its window when its lists change. A new variable, a new plot type and Zoom - Data fit it again.
+- Histogram Scale: `ScaleMode`, `ScaleMode2` and `ScaleMode3` of the vertical axis are 0 frequency, 1 percent or 2
+  density, and `Label` follows. Variable Bin Width: `BinRanges` holds the list name, `BinEdge` its first boundary, and
+  `BinWidth` stays.
+- Show Normal PDF: a `PlotElement` with `normPdf(x,mean,sd)` before `Histogram`; `sd` is the sample deviation. The drawn
+  curve is multiplied by n·w for frequency and 100·w for percent, w being the bin width.
+- `WhiskerType` 0 is an extended box plot, 1 one with outliers. `allLabelsShowing` 1 (in `DG_PLOT` and in `PlotInstance`)
+  is Show All Labels.
+- `sortOrder` 0 is alphabetic, 1 list order, 3 value. TI writes 1 on alphabetic pages too: only a sorted page has
+  `AxisCell` children after the axis `Label`, which give the places.
+- Split Categories by Variable: `AddAttr intPlace="3" place="Legend" intRole="6" role="SplitNominal"` after `XAttr`,
+  `ShowLegend` 1 and `LegendLocation` in the plot and in `PlotInstance`, and the axis label `e1 / a1`. A case without a
+  value in the split list is dropped.
+- Categories on x and numbers on y: `XAttr` role 6 `SplitNominal`, `YAttr` role 1 `PrimaryNumeric`, `galileoType` 1 and
+  `FrequencyAxis` 1 on the horizontal axis.
+- Force Categorical X without a y list: `XAttr intRole="4" role="PrimaryNominal"`, `galileoType` 7; with one, the roles
+  of the line above. The attribute then lists a `Color` per value, sorted as text. Force Numerical Y on a list of
+  strings: `SecondaryNumeric`, `galileoType` 0.
+- Add Y Summary List: `AddFreqAttr intPlace="2" place="YAxis" intRole="3" role="FrequencyNumeric"` after `XAttr`,
+  `FreqAttr` the list name, `galileoType` 2. The bars are the sums of the list per bin.
+- Insert Text: `UserText` with `UniqueID`, `ShowUserText` (0 after Hide Text), `Height`, `Width`, `ScaleX`, `ScaleY`,
+  `TextDisplay` and `UserTextFormatted` (an r2dtotree). A new box is 63 × 54.
+- Shade Under Function: a `ShadedRegion` in the function's `PlotElement`: `RegionEdge1`, `RegionEdge2`, `ObjectType1`,
+  `ObjectId1`, `ObjectType`, `ObjectId2` (−1), `IsCDF`, `LowerBoundStr`, `UpperBoundStr`, `ShadedColor` 12632512,
+  `RegionLineColor` 65536, `DisableAreaCalculation`.
+- The selected cases are one set for all pages of a problem and are not saved.
 
 ### 7.9 Question (`TI.QuestionApp`)
 
@@ -1643,7 +1810,33 @@ Saved form after TI 6.3 opened and saved a Question page **[TI]**:
 
 - An open response with no answer yet keeps `qn:rstr` and `qn:rsft` as `text("")`; `qn:lout` is
   `<qn:pcnt>0.000000</qn:pcnt><qn:ornt>0</qn:ornt>`.
-- Not known: the form TI needs for `qn:coor` and `qn:list` bodies. Hand-made ones made TI 6.3 crash on open.
+- Hand-made `qn:coor` and `qn:list` bodies made TI 6.3 crash on open. For `qn:coor` TI's reader needs `qn:crct`.
+
+Bodies, read from TI's code **[TI]** (static reading):
+
+- `tmpl`: 11 expression, 13 equation `y=`, 14 equation `f(x)=`, 15 numeric points, 16 points dropped on a graph, 17
+  lists.
+- `qn:expn`: `eval` 1 expression, 3 number; `sywk` 1 shows the work, `stno` its steps. `qn:xact` is `expression(TEXT)` or
+  `value(5)`, `qn:tolr` `tolerance(0.1)`. `eqve` 1 also takes an equivalent answer as right.
+- `qn:equa`: `type` 1 `y=`, 2 `f(x)=`; `eqno` the number of answers, at most 5; `qn:xact` `equation(y=2*x)`.
+- `qn:coor`: `type` 1 typed, 2 dropped on a graph; an accepted answer is `qn:crct/qn:crcp` `point(1,2)`. `qn:list`: `nlst`
+  lists. `qn:chem`: `qn:xact` `chemistry("H2O")`.
+
+Responses with TI's variable names in `rfmt` (`N_` stands for NAME):
+
+| Question           | `rfmt`                                                                                                      |
+|--------------------|-------------------------------------------------------------------------------------------------------------|
+| Chemistry          | `chemistry(N_chem)`, the text with subscript digits (`H₂O`)                                                 |
+| Expression, number | `expression(N_ex2)`; with work `promptexpression(N_ex1);steps({N_sw1,…});expression(N_ex2)`                 |
+| Equation           | `equation(y=N_eq2);equation(y=N_eq3);…` up to `eq6`; with work `promptequation(…);steps({…});equation(y=…)` |
+| Points             | `point(N_x1,N_y1);point(N_x2,N_y2);…`                                                                       |
+| Lists              | `list(N_l1,"list1");…`, and `N__l0` holds `{"list1","l1",…}`                                                |
+
+- An empty expression is `expression()`; an empty equation, point or list field is `_`. A quote in a string is doubled.
+- TI opened open responses, expressions with work, numbers and chemistry answers written this way and saved the same
+  strings back **[TI]**. Points, lists and equations were not checked.
+- In an open response an expression box is `\0el {x^(2)}` and a chemistry box `\chem {H₂O}`. The response holds no text
+  formatting.
 
 ### 7.10 Vernier DataQuest (`urn:TI.vstAppC1W`)
 
@@ -1658,11 +1851,46 @@ Saved form after TI 6.3 opened and saved a Question page **[TI]**:
   `vst:dataColumn` with `vst:unit`, `vst:prec`, `vst:rmin`, `vst:rmax`, `vst:expr` (calculated column) and
   `vst:cels` (cells as `0-1;"1.000000000",…`). `sym` mirrors each column as a list `runN.name` (`t="1"`,
   `f="262144"`) and the meter as numbers `meter.name` (`t="3"`) **[files]**.
-- `vst:view` 1 shows the Meter view, 2 the Graph view **[TI]**; Table is probably 3 **[inferred]**.
+- `vst:view` 1 shows the Meter view, 2 the Graph view and 4 the Table view. The view shown has `mFlags` 2050, the other
+  two have 2056 **[TI]**.
 - TI 6.3 saves `vst:dataSet` with `type` 17 and `vst:dataColumn` with `type` 18 (Getting Started has 16 and 17),
   and a new `laststmp`; the data stays the same **[TI]**.
-- Meter details come from `vst:dataCollection`: `mode` 1 is Time Based, `tbi` the seconds between samples, `tbd`
-  the duration **[TI]**.
+- Meter details come from `vst:dataCollection`: `mode` 1 is Time Based, 2 Events With Entry, 3 Selected Events, 4 Photogate
+  Timing, 5 Drop Counting; `tbi` the seconds between samples, `tbd` the duration **[TI]**.
+
+Views, from saved documents and TI's code **[TI]**:
+
+- `vst:mtr cstm="N"` is a meter for the column with the stamp N. A hidden object has `mFlags` 2056, a shown one 2048.
+- `vst:graphView`: `infoboxdelta`, `tangent`, `snapToData` (0 is Interpolate), `ppNonEWE` the point marks,
+  `connectLinesNonEWE`, `autoscaleAfter`, `autoscaleDuring`, `showTickLabels`, `baseId` the column of the x axis; per trace
+  `traceId`, `examineOn` and `expandMarker`.
+- `vst:graph` holds, in order: `title`, `traceId`…, `axis`, `graphHelper`…, `showMotionMatch`, `motionMatchPoint`…,
+  `predPoints` and `point`…, `nextCommentPositionX`, `nextCommentPositionY`. TI's reader clears the motion match points
+  when it meets `showMotionMatch`.
+- A stroke of Draw Prediction is `<vst:predPoints>1</vst:predPoints>` and then one sibling `<vst:point>` per point
+  (`360.000000000,118.765432099`). `motionMatchPoint` has the same form.
+- `vst:graphHelper`: `helperType` 34 Integral, 35 Statistics, 36 Curve Fit, 37 Model; `TraceId`, `RangeMin`, `RangeMax`,
+  `ExpandState` (2 when new), `ViewOnGraph` (0 for Statistics, 1 for the others). Curve Fit types 0 to 10: Linear,
+  Quadratic, Cubic, Quartic, Power, Exponential, Logarithmic, Sinusoidal, Logistic, Natural Exponential, Proportional;
+  then `Coefficient`…, `R`, `R2` and `RMSE` (√SSE).
+- `vst:tableinfo` `COLUMN 1 65 NEW 0`: one per table column, run after run; `NEW` 1 marks the columns of a new data set.
+- `vst:printAllflags`: 1 prints the view shown, else the sum of 2 Meter, 4 Graph and 8 Table.
+
+Data (`vst:dataWorld`), from saved documents and TI's code **[TI]**:
+
+- `vst:cels` holds cells `SN;"TEXT",`: `S` 1 on a struck cell, `N` −1 in recorded data. A number has nine decimals, zero is
+  `0`, an empty cell `""`. At most 2500 rows.
+- In the list `runN.column` a struck cell is `_` and an empty one `1.*undef`. Strike and Restore write the list with
+  `f="0"`. A list name has at most 15 characters, `var_` before a first digit and `_` for a space or a hyphen.
+- An object starts with `vst:stop` 1, `vst:stamp` and `vst:mFlags`, and ends with `vst:start` 1.
+- `vst:dataColumn` fields, in order: `snst edit del usrvsbl usf prec scno dcam dcat color PPType calccoll singleValue
+  trackerId linkToSt gvsv gvev gviv rmin rmax unit shnm LinkedList expr cels`. `gvsv`, `gvev` and `gviv` are Start, End and
+  Increment of Generate Values.
+- `dataColumnFlags`: 386 Time, 1 a sensor, 352 x, 96 y, `0x20` a new manual column, `0x10` a calculated one. Bit 2 marks the
+  column that a run is recorded over.
+- New Data Set is `runN` after the last one. `vst:snsr/vst:col` and `vst:mtr cstm` of every page move to its columns.
+- `vst:dataWorld` ends with `replay_datasetid`, `replay_basecolumnid`, `replay_repeat`, `replay_most_current`,
+  `replay_playback_rate` and `MarkerStart`.
 
 ### 7.11 Widgets (`/MyWidgets`)
 
@@ -1680,6 +1908,11 @@ content **[files]**. Two kinds **[files]**:
 - Lua resources: 40-byte info header, 16 bpp, compression field `0x00010007` (not a Windows value), image
   size = width × height × **3**: RGB565 plus an 8-bit alpha value per pixel **[inferred]**; the plane order is
   unknown, so a previewer may fall back to ignoring alpha.
+
+TI's software makes a larger picture smaller when it is inserted **[TI]** (static reading): to a width of 845, then to a
+height of 573, each time in proportion and cut to whole pixels. It refuses a picture file of more than 10,485,760 bytes
+**[TI]**. A picture of a Lua script has a name of at most 32 letters, digits and underscores, and at most 9,437,184
+bytes at 3 bytes a pixel **[TI]**.
 
 References: Notes `1widgetNode widgetType="1"` → `wdgt type="Image"` with `name`, `width`, `height`, `crop`,
 scale and ratio fields; Graphs `gg:wdgt type="Image"`; Lua `sc:img_info` + `_RES` **[files]**. The
@@ -1935,6 +2168,9 @@ A §8.2 document built by the probe writer before `cardIntendedData` was added (
 8. The Graphs & Geometry objects and Data & Statistics plots not yet in §7.7 and §7.8.
 9. `imgsize` in Document.xml and the BMP naming rule (does the handheld care if the name is arbitrary?).
 10. ~~Moved dividers and resized Notes images~~: answered in §6.3 and §7.1.
+11. The encoding of `PASSW` and the meaning of `BLERQ` in a Lua page (§7.5).
+12. DataQuest: the numbers of the point marks, column colours and autoscale choices, the text of a formula in
+    `vst:expr`, and the time unit of a replay (§7.10).
 
 ## 13. Sources and licences
 

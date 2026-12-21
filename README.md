@@ -24,8 +24,7 @@ TI-Nspire is a trademark of Texas Instruments. This project is not affiliated wi
 - Only the CX II-T CAS has been tested on hardware. The other models, and the waits and stops for a slow
   calculator, have run against the simulator only.
 - TI's software under Wine connects and shows the calculator, but transfers through its window are untested; one
-  calculator only. A transfer that stalls while the calculator is unplugged can hold TI's window until `nspired`
-  reads again.
+  calculator only.
 - KDE's Dolphin shows the calculator as a plain folder, not under Devices.
 - Once TI's software is installed, Wine adds a second `.tns` type, and file managers without GIO (KDE's Dolphin) can
   then download every document of a calculator folder they show. [docs/install.md](docs/install.md) says how to

@@ -2,8 +2,32 @@
 
 ## [Unreleased]
 
+### Added
+
+- `nspired --receive DIR` saves the documents that a handheld sends to the computer in DIR. An existing file is never
+  replaced. Experimental: not yet confirmed on a handheld.
+- `nspired --time-zone +01:00` also tells a CX II the time zone. Experimental: its effect on a handheld is not yet
+  confirmed.
+
+### Changed
+
+- A cancelled download stops at once, and the calculator is ready for the next request. Before, it sent the whole
+  file first.
+- A copy in `~/.cache/nspire/unsaved` goes away once the calculator holds the same contents. The same failed save no
+  longer makes a second copy.
+- `nspired wine-setup` names the download of `winusb.dll` when it finds none, as after `cargo install`.
+
 ### Fixed
 
+- Documents with many large photos or very full spreadsheets can be read. The limit is 1 GiB of contents, up from
+  128 MiB.
+- `nspire get`, `shot` and `backup` replace a link left at their temporary file name. Before, they wrote through it. A
+  file that they replace keeps its permissions.
+- File managers show a calculator folder without downloading every document in it, also with TI's software installed
+  under Wine. KDE's Dolphin still downloads them.
+- Ctrl+C on a program that reads from the mounted calculator no longer makes other programs wait 10 s for its folder.
+- TI's software under Wine no longer hangs when it closes a connection that is still busy.
+- A second TI program in the same Wine prefix is no longer told about a calculator that the first one uses.
 - `nix profile install github:MattFor/nspire-driver` works: the flake has a lock file and the package finds its
   build.
 
