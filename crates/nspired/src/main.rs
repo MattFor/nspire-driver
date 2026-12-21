@@ -11,7 +11,7 @@ use log::{error, info};
 use nspired::daemon::{self, Bus, Config, Daemon, DesktopNotifier, FuseMounter, Mounter, Notifier, UsbBus};
 
 const USAGE: &str = "\
-Usage: nspired [--mount-dir DIR] [--wine-bridge] [--receive DIR] [--time-zone ZONE]
+Usage: nspired [--mount-dir DIR] [--wine-bridge] [--receive DIR]
        nspired wine-setup PREFIX [--undo] [--dll FILE] [--wine PROGRAM]
        nspired --version | --help
 
@@ -23,8 +23,6 @@ $XDG_RUNTIME_DIR/nspired/nspired.sock.
   --mount-dir DIR   mount calculators below DIR
   --wine-bridge     let TI's software under Wine use a calculator (on by default once wine-setup ran)
   --receive DIR     experimental: save documents that a handheld sends to this computer in DIR
-  --time-zone ZONE  experimental: tell a CX II this time zone too, as TI's software does. ZONE is the
-                    offset of standard time, with ,dst while daylight-saving time is on: +01:00,dst
 
 wine-setup installs the bridge (winusb.dll, registry entries, dosdevices link) into a Wine prefix that
 has TI-Nspire software; --undo removes it again. --dll names the bridge DLL (default: the installed
@@ -96,7 +94,6 @@ fn read_prefixes(file: &Path) -> Vec<String> {
 fn run(args: &[OsString]) -> Result<(), Failure> {
 	let mut mount_dir = None;
 	let mut receive_dir = None;
-	let mut time = None;
 	let mut wine_bridge = prefixes_file().is_some_and(|f| !read_prefixes(&f).is_empty());
 	let mut it = args.iter();
 	while let Some(a) = it.next() {
@@ -104,15 +101,6 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 			Some("--mount-dir") => mount_dir = Some(value(&mut it, "--mount-dir")?),
 			Some("--wine-bridge") => wine_bridge = true,
 			Some("--receive") => receive_dir = Some(value(&mut it, "--receive")?),
-			Some("--time-zone") => {
-				let zone = value(&mut it, "--time-zone")?;
-				let zone = zone.to_string_lossy();
-				time = Some(time_zone(&zone).ok_or_else(|| {
-					Failure::Usage(format!(
-						"--time-zone {zone} is not an offset such as +01:00 or +01:00,dst"
-					))
-				})?);
-			}
 			_ => return Err(Failure::Usage(format!("unknown argument {}", a.to_string_lossy()))),
 		}
 	}
@@ -132,9 +120,6 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 	}
 	config.wine_bridge = wine_bridge;
 	config.receive_dir = receive_dir;
-	if let Some(time) = time {
-		config.options.time = time;
-	}
 	info!("nspired {} starting", env!("CARGO_PKG_VERSION"));
 	let signals = signal_hook::iterator::Signals::new([
 		signal_hook::consts::SIGTERM,
@@ -154,26 +139,6 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 	}
 	daemon.shutdown();
 	Ok(())
-}
-
-/// `+HH:MM` or `-HH:MM`, at most 14 hours, with `,dst` behind it during daylight-saving time.
-fn time_zone(s: &str) -> Option<nspire_link::TimeSource> {
-	let (offset, daylight_saving) = s.strip_suffix(",dst").map_or((s, false), |o| (o, true));
-	let (east, clock) = match offset.split_at_checked(1)? {
-		("+", c) => (true, c),
-		("-", c) => (false, c),
-		_ => return None,
-	};
-	let (h, m) = clock.split_once(':')?;
-	let number = |s: &str| {
-		let digits = s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit());
-		digits.then(|| s.parse::<i16>().ok()).flatten()
-	};
-	let minutes = number(h)? * 60 + number(m).filter(|&m| m < 60)?;
-	(minutes <= 14 * 60).then_some(nspire_link::TimeSource::Zoned {
-		minutes_west: if east { -minutes } else { minutes },
-		daylight_saving,
-	})
 }
 
 type Backend = (Arc<dyn Bus>, Arc<dyn Notifier>);

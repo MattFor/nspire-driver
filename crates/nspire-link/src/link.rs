@@ -31,38 +31,17 @@ pub enum TimeSource {
 	System,
 	/// A fixed value in seconds since 1970-01-01 UTC (0 sends no information about the host).
 	Fixed(u32),
-	/// The host's clock and its time zone, as TI's software sends them. Not confirmed on a handheld.
-	Zoned {
-		/// Standard time, in minutes west of UTC: -60 for Poland, in summer too.
-		minutes_west: i16,
-		/// Whether daylight-saving time is in effect now.
-		daylight_saving: bool,
-	},
 }
 
 impl TimeSource {
-	/// The TIME reply: seconds (u32), 4 zero bytes, the time zone in seconds west of UTC (i32) and the
-	/// daylight-saving flag (u32), big-endian; without a time zone, zeros.
-	fn reply(self) -> Vec<u8> {
-		let system = || {
-			SystemTime::now()
+	fn seconds(self) -> u32 {
+		match self {
+			TimeSource::System => SystemTime::now()
 				.duration_since(UNIX_EPOCH)
-				.map_or(0, |d| d.as_secs().min(u64::from(u32::MAX)) as u32)
-		};
-		let (seconds, west, dst) = match self {
-			TimeSource::System => (system(), 0, false),
-			TimeSource::Fixed(s) => (s, 0, false),
-			TimeSource::Zoned {
-				minutes_west,
-				daylight_saving,
-			} => (system(), i32::from(minutes_west) * 60, daylight_saving),
-		};
-		let mut reply = vec![0x80];
-		reply.extend_from_slice(&seconds.to_be_bytes());
-		reply.extend_from_slice(&[0; 4]);
-		reply.extend_from_slice(&west.to_be_bytes());
-		reply.extend_from_slice(&u32::from(dst).to_be_bytes());
-		reply
+				.map(|d| d.as_secs().min(u64::from(u32::MAX)) as u32)
+				.unwrap_or(0),
+			TimeSource::Fixed(s) => s,
+		}
 	}
 }
 
@@ -679,7 +658,10 @@ impl<T: Transport> Link<T> {
 				self.send_unacked(svc::CONTROL, vec![0x81, 0x03])?;
 			}
 			(svc::TIME, Some(0)) => {
-				self.send_unacked(svc::TIME, self.cfg.time.reply())?;
+				let mut reply = vec![0x80];
+				reply.extend_from_slice(&self.cfg.time.seconds().to_be_bytes());
+				reply.extend_from_slice(&[0; 12]);
+				self.send_unacked(svc::TIME, reply)?;
 				if !self.up {
 					self.up = true;
 					self.need_assign = true;

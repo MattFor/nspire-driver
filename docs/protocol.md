@@ -691,8 +691,8 @@ stays up; an ADDR `00` that may follow runs the handshake again. [inferred]
 
 TI takes the time zone from Windows (`_ftime64_s`): the offset is the one of standard time, in summer too, and the
 flag is 1 while daylight-saving time is on. Poland sends `FF FF F1 F0` and 0 in winter, `FF FF F1 F0` and 1 in summer.
-[TI] `nspire-link` sends zeros there: what the handheld does with them is not known. `nspired --time-zone +01:00`
-sends them, for a test.
+[TI] `nspire-link` sends zeros there. A CX II-T CAS with OS 6.4 accepts `FF FF F1 F0` and 0, without a visible effect:
+its clock and the times of new and old files stay the same. [HW 2026-12-22]
 
 The time reply did not set the clock the handheld uses for file timestamps (§12.8). libnspire once also sent
 an `01` reply before the `80` (its comment calls it "address release"); that made the time request go missing

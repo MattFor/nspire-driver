@@ -86,26 +86,8 @@ fn info_matches_every_profile() {
 		assert_eq!(Some(info.model.as_str()), model, "{label}");
 		if family == Family::CxII {
 			assert_eq!(sim.host_time(), Some(1_763_400_000), "{label}");
-			assert_eq!(sim.host_zone(), Some((0, 0)), "{label}");
 		}
 	}
-}
-
-/// The time zone goes out in seconds west of UTC, only when asked for.
-#[test]
-fn the_time_reply_carries_the_time_zone() {
-	let sim = SimCalculator::new(Model::NspireCx2TCas.profile());
-	let options = Options {
-		time: TimeSource::Zoned {
-			minutes_west: -60,
-			daylight_saving: true,
-		},
-		..Options::default()
-	};
-	let mut dev = Device::connect_with(sim.clone(), options).unwrap();
-	dev.info().unwrap();
-	assert_eq!(sim.host_zone(), Some((-3600, 1)));
-	assert!(sim.host_time().is_some_and(|t| t > 1_763_400_000));
 }
 
 /// What the host's own file service (0x4060) sent.

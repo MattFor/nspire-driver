@@ -78,18 +78,6 @@ fn wine_setup_without_the_dll_names_the_download() {
 }
 
 #[test]
-fn a_wrong_time_zone_is_a_usage_error() {
-	let dir = TestDir::new();
-	for zone in [
-		"", "1", "+1:00", "01:00", "+01:60", "+15:00", "+01:00,", "+é1:00", "+-1:00",
-	] {
-		let out = nspired(&dir).args(["--time-zone", zone]).output().unwrap();
-		assert_eq!(out.status.code(), Some(2), "{zone}");
-		assert!(String::from_utf8_lossy(&out.stderr).contains("+01:00,dst"), "{zone}");
-	}
-}
-
-#[test]
 fn version_help_and_usage_errors() {
 	let out = Command::new(BIN).arg("--version").output().unwrap();
 	assert!(out.status.success());

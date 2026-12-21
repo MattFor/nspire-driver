@@ -1138,14 +1138,6 @@ impl SimCalculator {
 		}
 	}
 
-	/// The time zone in the same reply: seconds west of UTC and the daylight-saving flag.
-	pub fn host_zone(&self) -> Option<(i32, u32)> {
-		match &self.lock().link {
-			Link::Nnse(n) => n.host_zone,
-			Link::Classic(_) => None,
-		}
-	}
-
 	/// OS images installed successfully, oldest first.
 	pub fn installed_os_images(&self) -> Vec<Vec<u8>> {
 		self.lock().installed.clone()

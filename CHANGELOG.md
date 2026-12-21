@@ -6,8 +6,6 @@
 
 - `nspired --receive DIR` saves the documents that a handheld sends to the computer in DIR. An existing file is never
   replaced. Experimental: not yet confirmed on a handheld.
-- `nspired --time-zone +01:00` also tells a CX II the time zone. Experimental: its effect on a handheld is not yet
-  confirmed.
 
 ### Changed
 
