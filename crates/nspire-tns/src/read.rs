@@ -9,14 +9,17 @@ use crate::{Error, parse, tixc};
 
 /// Largest expansion of one entry (TI's largest XML in the corpus is 633 KB).
 pub(crate) const MAX_ENTRY: usize = 32 << 20;
-/// Largest expansion of all entries together.
-const MAX_TOTAL: usize = 128 << 20;
+/// Largest expansion of all entries of a document together, in bytes: [`Document::read`] and [`Package::read`]
+/// refuse more. It only stops a file that expands without end; a page of photos stays far below it.
+///
+/// [`Package::read`]: crate::Package::read
+pub const MAX_TOTAL: usize = 1 << 30;
 
 impl Document {
 	/// Decodes a `.tns` document (or a pre-OS-1.2 plain ZIP one).
 	///
 	/// Untrusted input is safe: every offset is checked, expansion is capped at 32 MiB per entry and
-	/// 128 MiB in total, and XML with a DTD is refused. Checksum mismatches are reported in
+	/// [`MAX_TOTAL`] in total, and XML with a DTD is refused. Checksum mismatches are reported in
 	/// [`Document::warnings`], not rejected, because the handheld does not check them either.
 	///
 	/// # Errors
@@ -77,7 +80,7 @@ impl Document {
 }
 
 /// Expands an entry within the remaining budget and checks its CRC.
-fn take(e: &Entry<'_>, budget: &mut usize, warnings: &mut Vec<String>) -> Result<Vec<u8>, Error> {
+pub(crate) fn take(e: &Entry<'_>, budget: &mut usize, warnings: &mut Vec<String>) -> Result<Vec<u8>, Error> {
 	let out = expand(e, (*budget).min(MAX_ENTRY))?;
 	*budget -= out.len();
 	if !crc_ok(e, &out) {

@@ -5,7 +5,7 @@ use proptest::prelude::*;
 use crate::container::{self, Entry, METHOD_DEFLATE, METHOD_STORED, METHOD_TI};
 use crate::crypto::{EntryKeys, LUNA_HEADER, LUNA_KEYS, apply_keystream, seal_header};
 use crate::model::*;
-use crate::read::{MAX_ENTRY, crc_ok, decrypt_inflate, expand};
+use crate::read::{MAX_ENTRY, crc_ok, decrypt_inflate, expand, take};
 use crate::tixc::{self, DECLARATION};
 use crate::{Error, lua_script, notes, python_program};
 
@@ -473,6 +473,28 @@ fn zip_bombs_hit_the_cap() {
 		size: 10,
 	};
 	assert!(expand(&Entry::new(&stored.name, stored.method, 0, 10, &stored.payload), 5).is_err());
+}
+
+#[test]
+fn entries_share_one_budget() {
+	let part = data_part("photo.bin", &[7; 1000]);
+	let entry = Entry::new(&part.name, part.method, part.crc, 1000, &part.payload);
+	let (mut budget, mut warnings) = (2500, Vec::new());
+	assert!(take(&entry, &mut budget, &mut warnings).is_ok());
+	assert!(take(&entry, &mut budget, &mut warnings).is_ok());
+	assert!(matches!(
+		take(&entry, &mut budget, &mut warnings),
+		Err(Error::TooLarge { limit: 500, .. })
+	));
+}
+
+/// Six photos of 24 MB each are a document like any other.
+#[test]
+fn many_large_attachments_are_read() {
+	let photo = vec![0u8; 24 << 20];
+	let mut parts = vec![xml_part("Document.xml", &doc_xml("", 0), Seal::Luna, 0)];
+	parts.extend((0..6).map(|i| data_part(&format!("{i}.BMP"), &photo)));
+	assert_eq!(Document::read(&package(&parts)).unwrap().attachments.len(), 6);
 }
 
 #[test]
