@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use fuser::{
 	Errno, FileHandle, Filesystem, FopenFlags, Generation, INodeNo, LockOwner, OpenAccMode, OpenFlags, Owner,
 	RenameFlags, ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs,
-	ReplyStatx, ReplyWrite, ReplyXattr, Request, StatxMask, TimeOrNow, WriteFlags,
+	ReplyStatx, ReplyWrite, ReplyXattr, Request, RequestId, StatxMask, TimeOrNow, WriteFlags,
 };
 
 use log::warn;
@@ -71,8 +71,13 @@ fn tgid(pid: u32) -> Option<u32> {
 
 impl Filesystem for NspireFs {
 	/// The session ended (unmounted, also lazily): keep what only lived in memory.
-	fn destroy(&mut self) {
+	fn destroy(&self) {
 		self.core.rescue();
+	}
+
+	/// A wait looks at its sender's signals itself ([`caller`]); fuser's default logs a warning for each mount.
+	fn interrupt(&self, _req: &Request, _unique: RequestId) -> Result<(), Errno> {
+		Err(Errno::ENOSYS)
 	}
 
 	fn lookup(&self, req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {

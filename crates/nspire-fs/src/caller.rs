@@ -1,6 +1,6 @@
-//! Who a FUSE request comes from, so that a wait on the calculator ends when that process is told to stop. fuser
-//! answers the kernel's `FUSE_INTERRUPT` with `ENOSYS`, so the kernel never asks; once a request is with us, the
-//! process cannot even be killed until we answer.
+//! Who a FUSE request comes from, so that a wait on the calculator ends when that process is told to stop. The
+//! mount answers the kernel's `FUSE_INTERRUPT` with `ENOSYS`, so the kernel asks once at most; once a request is
+//! with us, the process cannot even be killed until we answer.
 
 use std::cell::Cell;
 use std::sync::Arc;
