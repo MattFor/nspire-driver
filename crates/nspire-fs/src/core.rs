@@ -804,10 +804,15 @@ impl Core {
 			st.path(ino)?
 		};
 		let data = dev.read_file(&path, &mut |_| {}).map_err(|e| {
-			let mut st = self.state();
-			let parent = st.parent(ino);
-			st.stale(parent);
-			failed("read", &path, e)
+			let e = failed("read", &path, e);
+			// A reader told to stop says nothing about the folder: a listing marked old would send the next lookup
+			// of any program to a calculator that may be silent.
+			if e != Errno::EINTR {
+				let mut st = self.state();
+				let parent = st.parent(ino);
+				st.stale(parent);
+			}
+			e
 		})?;
 		debug!("read {path} ({} bytes)", data.len());
 		let mut st = self.state();

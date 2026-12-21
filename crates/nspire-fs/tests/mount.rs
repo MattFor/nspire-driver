@@ -926,13 +926,12 @@ fn a_stop_signal_ends_a_program_waiting_in_the_mount() {
 		};
 		assert_eq!(status.signal(), Some(n), "{sig}");
 		assert!(t.elapsed() < Duration::from_secs(2), "{sig}: {:?}", t.elapsed());
-		// Within 40 s, not TI's 62 s: a desktop's gvfsd-trash may look into the mount meanwhile, and each of its
-		// lookups gives a silent calculator 10 s.
+		// Soon, not after TI's 62 s, and no lookup of a desktop's gvfsd-trash takes its place for 10 s.
 		let t = Instant::now();
 		while env.calc.try_lock().is_err() {
 			assert!(
-				t.elapsed() < Duration::from_secs(40),
-				"{sig}: the read still holds the calculator"
+				t.elapsed() < Duration::from_secs(8),
+				"{sig}: a request still holds the calculator"
 			);
 			thread::sleep(Duration::from_millis(20));
 		}

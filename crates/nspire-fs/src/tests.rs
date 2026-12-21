@@ -1717,6 +1717,23 @@ fn a_request_ends_when_its_sender_is_told_to_stop() {
 }
 
 #[test]
+fn a_stopped_read_leaves_the_listing_as_it_was() {
+	let fake = Fake::new();
+	fake.put("/a.tns", b"abc");
+	let core = fake.core(LONG, false);
+	let fh = core.open(ino(&core, "/a.tns").unwrap(), false).unwrap();
+	let p = caller::Stopped::new();
+	p.kill("-INT");
+	caller::set(p.pid());
+	assert_eq!(core.read(fh, 0, 3).unwrap_err(), Errno::EINTR);
+	caller::set(0);
+	// Other programs' lookups (a desktop's trash service) are still answered without the calculator.
+	fake.clear();
+	assert_eq!(core.lookup(ROOT, os(".Trash")).unwrap_err(), Errno::ENOENT);
+	assert_eq!(fake.count("list"), 0);
+}
+
+#[test]
 fn a_case_change_ends_under_one_name_when_its_sender_is_told_to_stop() {
 	let fake = Fake::new();
 	fake.put("/a.tns", b"a").put("/b.tns", b"b");
