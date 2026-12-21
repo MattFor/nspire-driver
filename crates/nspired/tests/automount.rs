@@ -176,10 +176,21 @@ fn eject_from_the_file_manager_is_respected() {
 	let sim = SimCalculator::new(Model::NspireCx.profile());
 	let id = f.usb.bus.attach(&sim);
 	let m = f.mounted(id);
-	// What Thunar's eject button runs for a user FUSE mount.
-	let out = Command::new("umount").arg(&m).output().unwrap();
-	if !out.status.success() {
-		sh("fusermount3", &[Path::new("-u"), &m]);
+	// What Thunar's eject button runs for a user FUSE mount. A desktop's volume monitors look into a new mount for
+	// a few milliseconds, which makes it busy: eject again then, as a user does.
+	let deadline = Instant::now() + WAIT;
+	loop {
+		let out = Command::new("umount").arg(&m).output().unwrap();
+		if out.status.success() {
+			break;
+		}
+		let err = String::from_utf8_lossy(&out.stderr);
+		if !err.contains("busy") {
+			sh("fusermount3", &[Path::new("-u"), &m]);
+			break;
+		}
+		assert!(Instant::now() < deadline, "{err}");
+		thread::sleep(Duration::from_millis(50));
 	}
 	let port = SimUsb::port(id);
 	f.wait(|d| {
