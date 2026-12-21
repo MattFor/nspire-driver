@@ -1527,12 +1527,48 @@ fn unsaved_documents_go_to_the_recovery_folder() {
 	assert_eq!(std::fs::read(dir.join("a.tns")).unwrap(), b"xyz", "never overwritten");
 	assert_eq!(std::fs::read(dir.join("a.tns (2)")).unwrap(), b"XYc");
 	assert!(!dir.join("done.tns").exists());
-	// The release that saves it later changes nothing there.
+	// The release saves it later: that copy goes, the one with other contents stays.
 	core.release(fh);
 	core.release(done);
 	assert_eq!(fake.file("/a.tns").unwrap(), b"XYc");
-	assert!(!dir.join("a.tns (3)").exists());
+	assert!(!dir.join("a.tns (2)").exists());
+	assert_eq!(std::fs::read(dir.join("a.tns")).unwrap(), b"xyz");
 	std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A recovery copy goes only when the calculator takes the same bytes at the same path; the same failed save makes
+/// one copy.
+#[test]
+fn a_recovery_copy_goes_once_the_calculator_has_its_contents() {
+	let fake = Fake::new();
+	fake.dir("/D");
+	let dir = temp_folder("copies");
+	for _ in 0..2 {
+		let core = fake.core_saving_to(LONG, false, dir.clone());
+		let d = ino(&core, "/D").unwrap();
+		fake.fail("write /D/n.tns", Error::Transport(TransportError::Disconnected));
+		assert_eq!(cp_in(&core, d, "n.tns", b"work"), Err(Errno::EIO));
+	}
+	let copy = dir.join("D/n.tns");
+	assert_eq!(std::fs::read(&copy).unwrap(), b"work");
+	assert!(!dir.join("D/n.tns (2)").exists());
+	// A name of the user's own that only starts the same.
+	std::fs::write(dir.join("D/n.tns (old)"), b"work").unwrap();
+	std::fs::write(dir.join("D/n.tns (7)"), b"work").unwrap();
+
+	let core = fake.core_saving_to(LONG, false, dir.clone());
+	let d = ino(&core, "/D").unwrap();
+	cp_in(&core, d, "n.tns", b"word").unwrap();
+	cp_in(&core, ROOT, "n.tns", b"work").unwrap();
+	assert!(copy.exists(), "other contents, or another path");
+	cp_in(&core, d, "n.tns", b"work").unwrap();
+	assert!(!copy.exists() && !dir.join("D/n.tns (7)").exists());
+	std::fs::remove_file(dir.join("D/n.tns (old)")).unwrap();
+
+	// The last copy takes its empty folders with it.
+	std::fs::write(&copy, b"work").unwrap();
+	cp_in(&core, d, "n.tns", b"work").unwrap();
+	assert!(!dir.exists());
 }
 
 #[test]

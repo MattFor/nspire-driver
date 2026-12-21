@@ -517,17 +517,23 @@ impl State {
 		let Some(n) = self.nodes.get_mut(&ino) else {
 			return;
 		};
+		let first = recovery.join(path.trim_start_matches('/'));
+		let data = n.data.as_deref().unwrap_or_default();
+		let _one = COPIES.lock().unwrap_or_else(PoisonError::into_inner);
 		let target = match &n.rescued {
 			Some((v, _)) if *v == n.version => return,
 			Some((_, saved)) => saved.clone(),
-			None => free_name(&recovery.join(path.trim_start_matches('/'))),
+			// The same bytes saved before (a save tried again): one copy is enough.
+			None => copies(&first)
+				.find(|c| holds(c, data))
+				.unwrap_or_else(|| free_name(&first)),
 		};
 		let what = if n.backing == Backing::Local {
 			"only existed in memory (the calculator stores .tns documents)"
 		} else {
 			"has changes that were not saved to the calculator"
 		};
-		match save(&target, n.data.as_deref().unwrap_or_default()) {
+		match save(&target, data) {
 			Ok(()) => {
 				let saved = format!("{path} {what}: saved to {}", target.display());
 				if n.backing == Backing::Local {
@@ -835,6 +841,7 @@ impl Core {
 		match result {
 			Ok(()) => {
 				info!("saved {path} ({} bytes)", data.len());
+				forget_copies(&self.recovery, &path, &data);
 				if let Ok(n) = st.node_mut(ino) {
 					n.backing = Backing::Device;
 					n.size = data.len() as u64;
@@ -1596,6 +1603,55 @@ fn free_name(path: &Path) -> PathBuf {
 		})
 		.find(|p| !p.exists())
 		.unwrap_or_else(|| path.to_owned())
+}
+
+/// Held while recovery copies are compared, written or deleted: a mount that ends and the next one share a folder.
+static COPIES: Mutex<()> = Mutex::new(());
+
+/// The recovery copies at `path`: the file itself and those [`free_name`] numbered.
+fn copies(path: &Path) -> impl Iterator<Item = PathBuf> {
+	let name = path
+		.file_name()
+		.map(|n| n.to_string_lossy().into_owned())
+		.unwrap_or_default();
+	let entries = path.parent().and_then(|d| std::fs::read_dir(d).ok());
+	entries
+		.into_iter()
+		.flatten()
+		.flatten()
+		.map(|e| e.path())
+		.filter(move |p| {
+			p.file_name().and_then(OsStr::to_str).is_some_and(|n| {
+				n.strip_prefix(&name).is_some_and(|rest| {
+					let number = rest.strip_prefix(" (").and_then(|r| r.strip_suffix(')'));
+					rest.is_empty() || number.is_some_and(|i| i.parse::<u32>().is_ok())
+				})
+			})
+		})
+}
+
+/// Whether the file at `path` holds exactly `data`.
+fn holds(path: &Path, data: &[u8]) -> bool {
+	std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == data.len() as u64)
+		&& std::fs::read(path).is_ok_and(|d| d == data)
+}
+
+/// The calculator has just taken `data` as `path`: delete the recovery copies of that path that hold the same bytes,
+/// and the folders this leaves empty. Nothing else is proof that a copy is not the only one, so others stay.
+fn forget_copies(recovery: &Path, path: &str, data: &[u8]) {
+	let target = recovery.join(path.trim_start_matches('/'));
+	let _one = COPIES.lock().unwrap_or_else(PoisonError::into_inner);
+	for copy in copies(&target).filter(|c| holds(c, data)) {
+		match std::fs::remove_file(&copy) {
+			Ok(()) => info!("{path} is on the calculator now: deleted its copy {}", copy.display()),
+			Err(e) => warn!("{}: {e}", copy.display()),
+		}
+		for dir in copy.ancestors().skip(1).take_while(|d| d.starts_with(recovery)) {
+			if std::fs::remove_dir(dir).is_err() {
+				break;
+			}
+		}
+	}
 }
 
 /// Write `data` to `path`, readable by the user only.

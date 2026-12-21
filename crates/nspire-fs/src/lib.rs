@@ -87,7 +87,9 @@
 //!   unplugged, or the owner dropping the [`Mount`] at shutdown) is written to the recovery folder,
 //!   [`MountOptions::recovery_dir`] (`${XDG_CACHE_HOME:-~/.cache}/nspire/unsaved/<fs_name>/` by default), at its
 //!   path on the calculator and readable by the user only, and each file is logged as a warning; a name taken by
-//!   an earlier mount gets ` (2)`, ` (3)`, ... A process killed outright loses them. A calculator file is never
+//!   an earlier mount gets ` (2)`, ` (3)`, ... The mount deletes a file there only once the calculator has taken
+//!   the same bytes at the same path; every other one stays until the user deletes it. A process killed outright
+//!   loses the files in memory. A calculator file is never
 //!   renamed to such a name (`EPERM`): its contents would only live in memory;
 //! - any other name (`photo.jpg`, `notes.tns~`, `report.tmp`, `.DS_Store`, `.directory`, vim's `4913` probe):
 //!   refused at once with `EINVAL`, so a `mv` or `cp` into the mount fails visibly and keeps the source, instead
