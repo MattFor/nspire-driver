@@ -554,6 +554,7 @@ height of the first pane in each column. The `clay` sets the number of panes, no
 card with fewer children keeps its other panes empty. A card with more children loses the extra ones: a `clay="0"`
 card holding a Notes and a Calculator came back from TI 6.3 with only the Calculator (2026-12-05). Swap Application exchanges two `wdgt` elements and keeps the attributes;
 Group (Ctrl+4) moves the next page's application into the current page as the second pane with `clay="1"`;
+a page of three or four applications in all gets `clay` 6 or 7 with the dividers in the middle **[TI]** (static reading).
 Ungroup (Ctrl+6) and Delete Application leave one-pane pages with `clay="0"` and full sizes **[TI]**. A
 two-pane page whose divider was dragged to about a third was saved as `clay="1" h1="9500" h2="9500" w1="3531"
 w2="3531"` **[TI]**. It mirrors the corpus page with `h1=5921 w1=9500`.
@@ -815,6 +816,8 @@ leaves of a line. The attribute is the escaped XML of the fields of §7.7 "Slide
 `SliderY` are 4, both ratios `0.000000`, and `SliderHeight` is 114.
 
 - `out/warn` of a math box lists the codes of its warnings: `{10009,10012}` **[TI]**.
+- A math box that gave a variable its value loses the definition when something else sets the variable: the stored text
+  `a:=5` becomes `a`, and `7→c` becomes `c`. `Define f(x)=…` stays **[TI]**.
 - TI writes `formatEntry` `cc` from the format and does not read it back, so it cannot carry the line colour of a
   shape through a save **[TI]** (static reading).
 
@@ -1359,12 +1362,24 @@ More saved forms of these types **[TI]**:
   `nini` is 0, `inis` and `iniv` are empty, there is no `point`, and `u2.initialterms` is `{}`.
 - The second number in a sequence's `<x>` is −1 for a body with `u1(n-1)` and 0 for one without. −2 for `u(n-2)` is
   **[inferred]**. The body has its templates spelled out: `((n^(2))/(10))`.
-- Differential equation: `<x>` of `de1` lists, in order **[inferred]** from edited pairs: method, field (1 slope), axes,
-  plot start, end and step, field resolution, iterations, tolerance, the direction field's x, the number and the names
-  of the ticked unknowns, the number of conditions and each x₀, the number of unknowns and each y₀, `−1,4,1`, the
-  names of the two custom axes and the columns the curve plots. `y1'=0.2*y1` with (0, 1) is
-  `0,1,0,−10,10,0.1,14,1,0.001,0,1,"y1",1,0,1,1,−1,4,1,"","y1"1,2,`; without a condition the middle is `"y1",0,1,−1`.
-  `sym` also gets `y1p` (`<p>x,y1</p>`), and `de1` is `t="5"`, `f="1048576"`, `"DIFEQ"`.
+- Differential equation: `<x>` of `de1` lists, in order, as read from documents that differ in one setting:
+  1. method, field (1 slope), custom axes (0 or 1), plot start, end and step, field resolution;
+  2. iterations (0 with Runge-Kutta), tolerance, the direction field's x;
+  3. the number of unknowns with an equation, and their names in one quoted text: `1,"y1"` or `2,"y1,y2"`;
+  4. the number of conditions, each x₀, then the values of every unknown: `1,1,2,0` is x₀ 1, y1₀ 2 and y2₀ 0. The order
+     of the values with two conditions was not seen;
+  5. `1`, then the boxes of the equations as bits: `−1` all ticked, `−3` y2 not ticked;
+  6. `4,1` (`1,1` with custom axes), the names of the two axes and `1,2`.
+
+  `y1'=0.2*y1` with (0, 1) is `0,1,0,−10,10,0.1,14,1,0.001,0,1,"y1",1,0,1,1,−1,4,1,"","y1"1,2,`; without a condition the
+  middle is `"y1",0,1,−1`. `sym` also gets `y1p` (`<p>x,y1</p>`), and `de1` is `t="5"`, `f="1048576"`, `"DIFEQ"`.
+- The body of a second equation is in the variable `y2p` only: its `expression` stays empty, with `xtpe` 1. With custom
+  axes `graphdfq` has `deq1` 1 and `deq2` 2, its label is `(y1_1,y2_1)`, and the `point` has `n` x₀ and `xic` `yic` the two
+  values.
+- Sequence ▸ Custom `p1` of u1 and u2: two `expression`s `u1(n)` and `u2(n)` (`acol` 65536, `stat` 73744), a
+  `systexpression` `p1` (`stat` 16), a `graphphs` (`graphphs_e` with step, `nmpt`, `nmin` and `nmax`; `pre1` `pre2` `pvar`
+  `pnam`, `adst` 0, `asqm` 3) and a `label` `lbl_gphs` `p1:(u1(n),u2(n))`. `ToolCustomGrapher` `phhs` is `*p1*`. There is
+  no `sym` entry, and the colour counts the Custom plots only.
 - A solved equation keeps its curve in the lists `de1.x_01`, `de1.y1_01_y` and `de1.y1p_01_y` and in the function
   `de1.y1_01`, `interpolate(x,de1.x_01,de1.y1_01_y,de1.y1p_01_y)`. Its `graphdfq` has a label `y1_1` and a shown `point`
   `pton_gdfq_it` (`n` 0, `xic` 0, `yic` 1).
@@ -1373,6 +1388,9 @@ More saved forms of these types **[TI]**:
 - Asymptotes of a conic: a `sequence` `conic_asympt` (`par` the graph), then per asymptote a `line` `obj_seq` (`alco`
   3355647) and a `text` `equa_x`. Radius of a circle: a `segment` `conic_srad` (`ux` `uy` the direction of the click),
   two `point`s `vx_subl`, a `number` `conic_nrad` and its `an_text_`.
+- Foci of a conic: a `sequence` `conic_foci` (`par` the graph, `stat` 16), then always two `point`s `obj_seq` 0 and 1
+  (`acol` 65536, `stat` 0). Each has two `number`s `coord_p` and a `text` `an_text_` below right. A parabola's missing
+  second point has the place 0, 0 and a `text_` label without values.
 
 **3D Graphing [TI].** Every Graphs page has the objects `axes_3d`, `camera3d` and `ztrace3d` (ids 19 to 21), also in the
 2D view. The switch sets `mode` 3, `ToolGrapher/vis` 0 and `Tool3DGrapher/vis` 1. `Tool3DGrapher/dhs` lists the names
@@ -1851,6 +1869,9 @@ Responses with TI's variable names in `rfmt` (`N_` stands for NAME):
   `vst:dataColumn` with `vst:unit`, `vst:prec`, `vst:rmin`, `vst:rmax`, `vst:expr` (calculated column) and
   `vst:cels` (cells as `0-1;"1.000000000",…`). `sym` mirrors each column as a list `runN.name` (`t="1"`,
   `f="262144"`) and the meter as numbers `meter.name` (`t="3"`) **[files]**.
+- A new page opens in the Meter view. An experiment without data is `run1` with the columns `x` and `y`
+  (`dataColumnFlags` 352 and 96) and the variables `meter.x`, `meter.y` (`0.`), `run1.x` and `run1.y` (`{}`, flag
+  262144) **[TI]**.
 - `vst:view` 1 shows the Meter view, 2 the Graph view and 4 the Table view. The view shown has `mFlags` 2050, the other
   two have 2056 **[TI]**.
 - TI 6.3 saves `vst:dataSet` with `type` 17 and `vst:dataColumn` with `type` 18 (Getting Started has 16 and 17),

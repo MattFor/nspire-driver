@@ -23,6 +23,10 @@
   file that they replace keeps its permissions.
 - File managers show a calculator folder without downloading every document in it, also with TI's software installed
   under Wine. KDE's Dolphin still downloads them.
+- An OS installation no longer ends with "disconnected" when the calculator restarts quickly after it.
+- A command that waits for the calculator gets its turn in order. Before, a busy mounted folder could push it back until
+  it ended with "Busy".
+- A crafted document can no longer keep a processor busy for many seconds before it opens.
 - Ctrl+C on a program that reads from the mounted calculator no longer makes other programs wait 10 s for its folder.
 - TI's software under Wine no longer hangs when it closes a connection that is still busy.
 - A second TI program in the same Wine prefix is no longer told about a calculator that the first one uses.
