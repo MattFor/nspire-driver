@@ -11,7 +11,7 @@ use log::{error, info};
 use nspired::daemon::{self, Bus, Config, Daemon, DesktopNotifier, FuseMounter, Mounter, Notifier, UsbBus};
 
 const USAGE: &str = "\
-Usage: nspired [--mount-dir DIR] [--wine-bridge] [--time-zone ZONE]
+Usage: nspired [--mount-dir DIR] [--wine-bridge] [--receive DIR] [--time-zone ZONE]
        nspired wine-setup PREFIX [--undo] [--dll FILE] [--wine PROGRAM]
        nspired --version | --help
 
@@ -22,6 +22,7 @@ $XDG_RUNTIME_DIR/nspired/nspired.sock.
 
   --mount-dir DIR   mount calculators below DIR
   --wine-bridge     let TI's software under Wine use a calculator (on by default once wine-setup ran)
+  --receive DIR     experimental: save documents that a handheld sends to this computer in DIR
   --time-zone ZONE  experimental: tell a CX II this time zone too, as TI's software does. ZONE is the
                     offset of standard time, with ,dst while daylight-saving time is on: +01:00,dst
 
@@ -94,6 +95,7 @@ fn read_prefixes(file: &Path) -> Vec<String> {
 
 fn run(args: &[OsString]) -> Result<(), Failure> {
 	let mut mount_dir = None;
+	let mut receive_dir = None;
 	let mut time = None;
 	let mut wine_bridge = prefixes_file().is_some_and(|f| !read_prefixes(&f).is_empty());
 	let mut it = args.iter();
@@ -101,6 +103,7 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 		match a.to_str() {
 			Some("--mount-dir") => mount_dir = Some(value(&mut it, "--mount-dir")?),
 			Some("--wine-bridge") => wine_bridge = true,
+			Some("--receive") => receive_dir = Some(value(&mut it, "--receive")?),
 			Some("--time-zone") => {
 				let zone = value(&mut it, "--time-zone")?;
 				let zone = zone.to_string_lossy();
@@ -128,6 +131,7 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 		None => (config.mount_dir, config.mount_fallback) = (default_dir, fallback),
 	}
 	config.wine_bridge = wine_bridge;
+	config.receive_dir = receive_dir;
 	if let Some(time) = time {
 		config.options.time = time;
 	}

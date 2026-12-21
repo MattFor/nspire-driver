@@ -92,6 +92,8 @@ pub struct Config {
 	pub mount_fallback: Option<PathBuf>,
 	/// Run the Wine bridge listener.
 	pub wine_bridge: bool,
+	/// Save documents that a handheld sends here; `None` refuses them. Not confirmed on a real handheld.
+	pub receive_dir: Option<PathBuf>,
 	/// Link options for every calculator (dialog dismissal is on by default: a stray "Document Received" dialog
 	/// on the handheld is worse than half a second per transfer).
 	pub options: Options,
@@ -106,14 +108,15 @@ pub struct Config {
 }
 
 impl Config {
-	/// Defaults: no automount, no Wine bridge, default link options, a 2-second poll, a 60-second IPC idle timeout,
-	/// a 3-second queue wait.
+	/// Defaults: no automount, no Wine bridge, no documents from the handheld, default link options, a 2-second
+	/// poll, a 60-second IPC idle timeout, a 3-second queue wait.
 	pub fn new(runtime_dir: PathBuf) -> Config {
 		Config {
 			runtime_dir,
 			mount_dir: None,
 			mount_fallback: None,
 			wine_bridge: false,
+			receive_dir: None,
 			options: Options::default(),
 			poll_interval: Duration::from_secs(2),
 			ipc_idle_timeout: Duration::from_secs(60),
@@ -236,6 +239,7 @@ impl Daemon {
 			Arc::clone(&bus),
 			automount,
 			notifier,
+			config.receive_dir.clone(),
 			config.options.clone(),
 			config.queue_wait,
 		));

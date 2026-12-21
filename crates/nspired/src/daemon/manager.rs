@@ -8,14 +8,16 @@
 //! transport's reset counter and kept.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use log::{debug, info, warn};
-use nspire_link::{Calculator, Device, DeviceInfo, Error, Options, Result, TransportError};
+use nspire_link::{Calculator, Device, DeviceInfo, Error, Options, ReceivedFile, Result, TransportError};
 
 use super::bus::{Bus, BusDevice};
 use super::handle::{DeviceHandle, HandleCalc, WatchedTransport, clean_info};
@@ -144,6 +146,7 @@ pub(crate) struct Shared {
 	mounter: Option<Arc<dyn Mounter>>,
 	dirs: Mutex<Option<MountDirs>>,
 	notifier: Arc<dyn Notifier>,
+	receive_dir: Option<PathBuf>,
 	options: Options,
 	queue_wait: Duration,
 }
@@ -174,6 +177,7 @@ impl Shared {
 		bus: Arc<dyn Bus>,
 		mounter: Option<(MountDirs, Arc<dyn Mounter>)>,
 		notifier: Arc<dyn Notifier>,
+		receive_dir: Option<PathBuf>,
 		options: Options,
 		queue_wait: Duration,
 	) -> Shared {
@@ -189,6 +193,7 @@ impl Shared {
 			mounter,
 			dirs: Mutex::new(dirs),
 			notifier,
+			receive_dir,
 			options,
 			queue_wait,
 		}
@@ -646,6 +651,15 @@ fn opened(shared: &Arc<Shared>, port: &str, attempt: u64, result: Result<(Device
 	e.notified = false;
 	e.handle = Some(Arc::clone(&handle));
 	e.info = Some(info.clone());
+	if let Some(dir) = shared.receive_dir.clone() {
+		let (shared, handle, info, port) = (Arc::clone(shared), Arc::clone(&handle), info.clone(), port.to_owned());
+		let spawned = thread::Builder::new()
+			.name("receive".into())
+			.spawn(move || receive(&shared, &handle, &info, &port, &dir));
+		if let Err(err) = spawned {
+			warn!("cannot receive documents: {err}");
+		}
+	}
 	let s = e.summary();
 	t.emit(&DeviceEvent::Changed(s));
 	shared.changed.notify_all();
@@ -717,6 +731,75 @@ fn opened(shared: &Arc<Shared>, port: &str, attempt: u64, result: Result<(Device
 		category: "device.added",
 	};
 	shared.notify(&t, port, n);
+}
+
+/// Save the documents that a handheld sends in `dir`, until its handle closes. A look each second is enough: a
+/// handheld waits for the answer.
+fn receive(shared: &Shared, handle: &DeviceHandle, info: &DeviceInfo, port: &str, dir: &Path) {
+	const LOOK: Duration = Duration::from_millis(100);
+	const PAUSE: Duration = Duration::from_secs(1);
+	while !handle.is_closed() {
+		let (summary, body, urgency, open, category) = match handle.receive(LOOK) {
+			Ok(None) => {
+				thread::sleep(PAUSE);
+				continue;
+			}
+			Ok(Some(f)) => match store(dir, &f) {
+				Ok(path) => (
+					format!("{} sent {}", info.name, f.name),
+					format!("Saved as {}", path.display()),
+					Urgency::Normal,
+					Some(dir.to_owned()),
+					"transfer.complete",
+				),
+				Err(e) => (
+					format!("{} from {} is not saved", f.name, info.name),
+					format!("{}: {e}\nIt is still on the calculator.", dir.display()),
+					Urgency::Critical,
+					None,
+					"transfer.error",
+				),
+			},
+			Err(e) => {
+				warn!("{}: could not receive a document: {e}", info.name);
+				continue;
+			}
+		};
+		let n = Notification {
+			key: info.id.clone(),
+			summary,
+			body,
+			urgency,
+			open,
+			category,
+		};
+		shared.notify(&lock(&shared.table), port, n);
+	}
+}
+
+/// Write `f` to `dir` under its own name, or `name (2).tns`, `name (3).tns`, ... when that exists.
+fn store(dir: &Path, f: &ReceivedFile) -> io::Result<PathBuf> {
+	fs::create_dir_all(dir)?;
+	let stem = f.name.strip_suffix(".tns").unwrap_or(&f.name);
+	let mut n = 1;
+	loop {
+		let path = if n == 1 {
+			dir.join(&f.name)
+		} else {
+			dir.join(format!("{stem} ({n}).tns"))
+		};
+		match File::create_new(&path) {
+			Ok(mut file) => {
+				let written = file.write_all(&f.data).and_then(|()| file.sync_all());
+				if written.is_err() {
+					let _ = fs::remove_file(&path);
+				}
+				return written.map(|()| path);
+			}
+			Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
+			Err(e) => return Err(e),
+		}
+	}
 }
 
 fn mount_one(
