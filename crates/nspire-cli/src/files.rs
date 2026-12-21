@@ -101,8 +101,20 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 		.map(|n| n.to_string_lossy().into_owned())
 		.unwrap_or_default();
 	let tmp = path.with_file_name(format!(".{name}.nspire-partial"));
-	let written = fs::File::create(&tmp)
-		.and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all()))
+	// A leftover (or a link someone planted at this name) goes first; create_new never follows a link.
+	let _ = fs::remove_file(&tmp);
+	let old = fs::metadata(path).map(|m| m.permissions());
+	let written = fs::OpenOptions::new()
+		.write(true)
+		.create_new(true)
+		.open(&tmp)
+		.and_then(|mut f| {
+			// A private file stays private when it is replaced.
+			if let Ok(old) = old {
+				f.set_permissions(old)?;
+			}
+			f.write_all(data).and_then(|()| f.sync_all())
+		})
 		.and_then(|()| fs::rename(&tmp, path));
 	written.map_err(|e| {
 		let _ = fs::remove_file(&tmp);
@@ -611,5 +623,29 @@ impl CliError {
 		} else {
 			self
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use std::os::unix::fs::{PermissionsExt, symlink};
+
+	use super::*;
+
+	#[test]
+	fn a_file_is_replaced_without_following_a_planted_link() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let victim = dir.path().join("victim");
+		fs::write(&victim, b"keep").expect("victim");
+		let f = dir.path().join("a.tns");
+		symlink(&victim, dir.path().join(".a.tns.nspire-partial")).expect("symlink");
+		write_atomic(&f, b"one").expect("written");
+		assert_eq!(fs::read(&victim).expect("victim"), b"keep");
+		assert!(fs::symlink_metadata(&f).expect("metadata").is_file());
+		// A private file stays private.
+		fs::set_permissions(&f, fs::Permissions::from_mode(0o600)).expect("chmod");
+		write_atomic(&f, b"two").expect("replaced");
+		assert_eq!(fs::read(&f).expect("file"), b"two");
+		assert_eq!(fs::metadata(&f).expect("metadata").permissions().mode() & 0o777, 0o600);
 	}
 }
