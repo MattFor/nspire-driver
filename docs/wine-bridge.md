@@ -183,10 +183,11 @@ connection to the daemon (reconnecting every 2 s while the daemon is absent).
 - **Start.** The watcher starts on the first `WinUsb_Initialize`, not from `DllMain`: the devnode is static,
   so the connector's initial scan always opens it, and nothing runs under the loader lock.
 - **Handheld attached** (the daemon's current state on connect, or a change): wait until no
-  `WinUsb_Initialize` is running; if no handle is open, `FindWindowA("WinUSBNotifyClass", "WinUSBNotify")`
-  (retrying up to 30 s) and `SendMessageTimeoutA(WM_DEVICECHANGE, DBT_DEVICEARRIVAL,
-&DEV_BROADCAST_DEVICEINTERFACE_A{TI GUID, interface path})`. Never while a handle is open: the connector
-  does not de-duplicate and would open the device twice (seen in the PoC); the daemon would refuse it anyway.
+  `WinUsb_Initialize` is running; if no handle is open, find the window `WinUSBNotifyClass` / `WinUSBNotify` of the
+  own process (retrying up to 30 s; another TI program in the prefix has its own) and send it
+  `WM_DEVICECHANGE` (`SendMessageTimeoutA`) with `DBT_DEVICEARRIVAL` and a `DEV_BROADCAST_DEVICEINTERFACE_A` of TI's
+  GUID and the interface path. Never while a handle is open: the connector does not de-duplicate and would open the
+  device twice (seen in the PoC); the daemon would refuse it anyway.
 - **Handheld gone** (unplug, or the daemon restarts): the daemon closes the lease, pending I/O fails with
   1167, and the shim sends `DBT_DEVICEREMOVECOMPLETE` from a short-lived thread; the connector then calls
   `AbortPipe` twice and `Free`. Not from the receive thread: the connector's handler calls `Free`, which
@@ -398,10 +399,10 @@ storage=92547072/96862208 hw=4`.
   instance so the daemon can route it (a protocol version 2).
 - **No coexistence.** While the TI app runs, `nspired`'s own clients cannot use the handheld. If
   that matters, option (b) is the way out.
-- **A stopped daemon blocks the shim.** The daemon reads every lease request at once, so a request waits only
-  while `nspired` is stopped or hung. Then a WinUSB call waits until `nspired` exits. Under Wine 11.23 neither
-  `shutdown` from another thread nor `SO_SNDTIMEO` ends a blocked send (checked 2026-12-12), so the shim
-  cannot bound it.
+- **A stopped daemon blocks requests, not `WinUsb_Free`.** The daemon reads every lease request at once, so a request
+  waits only while `nspired` is stopped or hung. Then `WinUsb_WritePipe` and `WinUsb_AbortPipe` can wait until
+  `nspired` exits or another thread calls `WinUsb_Free`. Under Wine 11.23 neither `shutdown` from another thread nor
+  `SO_SNDTIMEO` ends a blocked send, so `WinUsb_Free` cancels the socket's I/O with `CancelIoEx` after the shutdown.
 
 ## 7. Test plan
 

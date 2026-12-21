@@ -56,7 +56,9 @@ impl State {
 pub(crate) struct Lease {
 	/// Interface descriptor reported by the daemon.
 	pub iface: Interface,
-	send: Mutex<TcpStream>,
+	stream: TcpStream,
+	/// Held while a frame goes out. Never needed to close: a write that waits on a stuck daemon ends then.
+	send: Mutex<()>,
 	state: Arc<Mutex<State>>,
 	rx: Mutex<Option<JoinHandle<()>>>,
 }
@@ -114,7 +116,8 @@ impl Lease {
 			.map_err(|_| status::UNSUCCESSFUL)?;
 		Ok(Lease {
 			iface,
-			send: Mutex::new(s),
+			stream: s,
+			send: Mutex::new(()),
 			state,
 			rx: Mutex::new(Some(rx)),
 		})
@@ -124,11 +127,9 @@ impl Lease {
 	/// Later calls do nothing. Never call it from the receive thread.
 	pub fn close(&self) {
 		lock(&self.state).closing = true;
-		let _ = self
-			.send
-			.lock()
-			.unwrap_or_else(|e| e.into_inner())
-			.shutdown(Shutdown::Both);
+		let _ = self.stream.shutdown(Shutdown::Both);
+		#[cfg(windows)]
+		crate::shim::cancel_io(&self.stream);
 		let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner()).take();
 		if let Some(rx) = rx {
 			let _ = rx.join();
@@ -136,8 +137,8 @@ impl Lease {
 	}
 
 	fn send(&self, h: Header, payload: &[u8]) -> io::Result<()> {
-		let mut s = self.send.lock().unwrap_or_else(|e| e.into_inner());
-		proto::write_frame(&mut *s, h, payload)
+		let _one = self.send.lock().unwrap_or_else(|e| e.into_inner());
+		proto::write_frame(&mut &self.stream, h, payload)
 	}
 
 	/// Queue a request; `done` runs when the daemon answers, on abort, or on disconnect. `Err` (an NTSTATUS)
@@ -468,6 +469,33 @@ pub(crate) mod tests {
 		drop(lease);
 		assert_eq!(rd_rx.try_recv().unwrap(), (status::CANCELLED, 0, vec![]));
 		assert!(lost_rx.try_recv().is_err());
+	}
+
+	/// `WinUsb_Free` ends while another thread's write waits on a daemon that reads nothing.
+	#[test]
+	fn close_ends_a_write_that_the_daemon_never_reads() {
+		let (stop_tx, stop_rx) = mpsc::channel::<()>();
+		let addr = mock(move |_s| {
+			let _ = stop_rx.recv();
+		});
+		let lease = Arc::new(open(addr).unwrap());
+		let writer = {
+			let lease = Arc::clone(&lease);
+			std::thread::spawn(move || {
+				let chunk = vec![0; proto::MAX_PAYLOAD as usize];
+				while lease.write(0x01, &chunk, chan().0).is_ok() {}
+			})
+		};
+		// Time for the socket buffers to fill.
+		std::thread::sleep(Duration::from_millis(300));
+		let (closed_tx, closed_rx) = mpsc::channel();
+		std::thread::spawn(move || {
+			lease.close();
+			let _ = closed_tx.send(());
+		});
+		assert!(closed_rx.recv_timeout(T).is_ok(), "close waits for the blocked write");
+		writer.join().unwrap();
+		drop(stop_tx);
 	}
 
 	/// With every tag in use, a request is refused at once instead of looping forever under the state lock.

@@ -9,7 +9,8 @@ use std::ffi::c_void;
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::Write as _;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::os::windows::io::AsRawSocket;
 use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock, mpsc};
@@ -22,14 +23,16 @@ use windows_sys::Win32::Foundation::{
 	ERROR_INVALID_PARAMETER, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_NO_MORE_ITEMS, GetLastError, HANDLE, HWND,
 	SetLastError,
 };
-use windows_sys::Win32::System::IO::OVERLAPPED;
+use windows_sys::Win32::System::IO::{CancelIoEx, OVERLAPPED};
 use windows_sys::Win32::System::LibraryLoader::{
 	GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW,
 };
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, ResetEvent, SetEvent, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{
+	GetCurrentProcess, GetCurrentProcessId, ResetEvent, SetEvent, WaitForSingleObject,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-	DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE, DBT_DEVTYP_DEVICEINTERFACE, FindWindowA, SMTO_ABORTIFHUNG,
-	SendMessageTimeoutA, WM_DEVICECHANGE,
+	DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE, DBT_DEVTYP_DEVICEINTERFACE, FindWindowExA, GetWindowThreadProcessId,
+	SMTO_ABORTIFHUNG, SendMessageTimeoutA, WM_DEVICECHANGE,
 };
 use windows_sys::core::{BOOL, GUID};
 
@@ -147,10 +150,29 @@ fn endpoint() -> Result<(SocketAddr, String), String> {
 
 // ----- hotplug -----
 
+/// The notify window of the connector in this process: another TI program in the prefix has its own.
 fn notify_window() -> Option<HWND> {
-	// SAFETY: both arguments are NUL-terminated string literals.
-	let w = unsafe { FindWindowA(c"WinUSBNotifyClass".as_ptr().cast(), c"WinUSBNotify".as_ptr().cast()) };
-	(!w.is_null()).then_some(w)
+	let mut w = ptr::null_mut();
+	loop {
+		// SAFETY: a null parent is the desktop; `w` is null or the window found last (a stale one only makes the call
+		// fail); the names are NUL-terminated string literals.
+		w = unsafe {
+			FindWindowExA(
+				ptr::null_mut(),
+				w,
+				c"WinUSBNotifyClass".as_ptr().cast(),
+				c"WinUSBNotify".as_ptr().cast(),
+			)
+		};
+		if w.is_null() {
+			return None;
+		}
+		let mut process = 0;
+		// SAFETY: `process` is a valid out pointer; GetCurrentProcessId has no preconditions.
+		if unsafe { GetWindowThreadProcessId(w, &mut process) != 0 && process == GetCurrentProcessId() } {
+			return Some(w);
+		}
+	}
 }
 
 /// `DEV_BROADCAST_DEVICEINTERFACE_A` with room for the path.
@@ -186,7 +208,7 @@ static BROADCAST: Broadcast = Broadcast {
 /// Send `WM_DEVICECHANGE` with `event` for the bridge's device path to the connector's notify window.
 fn notify(w: HWND, event: u32) {
 	let mut result = 0usize;
-	// SAFETY: `w` came from FindWindowA (a stale handle only makes the call fail); BROADCAST is static and only
+	// SAFETY: `w` came from FindWindowExA (a stale handle only makes the call fail); BROADCAST is static and only
 	// read; `result` is written before the call returns. Never sent from the receive thread: the handler calls
 	// WinUsb_Free, which joins it.
 	let r = unsafe {
@@ -302,6 +324,14 @@ fn start_watcher() {
 			log!("could not start the hotplug watcher");
 		}
 	});
+}
+
+/// End the calls that wait on `s` in other threads, after its shutdown: no new one waits then. On Linux the shutdown
+/// ends them; under Wine they wait until the daemon reads or closes.
+pub(crate) fn cancel_io(s: &TcpStream) {
+	// SAFETY: `s` keeps the socket open. Without an OVERLAPPED the call takes no pointer and cancels every request on
+	// the socket; each ends with an error in its own thread.
+	unsafe { CancelIoEx(s.as_raw_socket() as HANDLE, ptr::null()) };
 }
 
 // ----- requests -----
@@ -946,6 +976,31 @@ mod tests {
 			assert_eq!(last_error(), ERROR_DEVICE_NOT_CONNECTED);
 			assert_eq!(WinUsb_Free(h), TRUE);
 		}
+	}
+
+	#[test]
+	fn finds_the_notify_window_of_this_process() {
+		use windows_sys::Win32::UI::WindowsAndMessaging::{
+			CreateWindowExA, DefWindowProcA, DestroyWindow, RegisterClassA, WNDCLASSA,
+		};
+		let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+		assert_eq!(notify_window(), None);
+		let name = c"WinUSBNotifyClass".as_ptr().cast();
+		unsafe {
+			let class = WNDCLASSA {
+				lpfnWndProc: Some(DefWindowProcA),
+				lpszClassName: name,
+				..std::mem::zeroed()
+			};
+			assert_ne!(RegisterClassA(&class), 0);
+			let none = ptr::null_mut();
+			let title = c"WinUSBNotify".as_ptr().cast();
+			let w = CreateWindowExA(0, name, title, 0, 0, 0, 1, 1, none, none, none, ptr::null());
+			assert!(!w.is_null(), "error {}", last_error());
+			assert_eq!(notify_window(), Some(w));
+			assert_ne!(DestroyWindow(w), 0);
+		}
+		assert_eq!(notify_window(), None);
 	}
 
 	#[test]
