@@ -8,18 +8,21 @@ use crate::model::{Attachment, Document};
 use crate::{Error, parse, tixc};
 
 /// Largest expansion of one entry (TI's largest XML in the corpus is 633 KB).
-pub(crate) const MAX_ENTRY: usize = 32 << 20;
+pub const MAX_ENTRY: usize = 32 << 20;
 /// Largest expansion of all entries of a document together, in bytes: [`Document::read`] and [`Package::read`]
 /// refuse more. It only stops a file that expands without end; a page of photos stays far below it.
 ///
 /// [`Package::read`]: crate::Package::read
 pub const MAX_TOTAL: usize = 1 << 30;
+/// Largest expansion of `Document.xml` and all problems together, in bytes, within [`MAX_TOTAL`]. XML takes many
+/// times its size in memory; 20 full spreadsheets fit.
+pub const MAX_XML: usize = 128 << 20;
 
 impl Document {
 	/// Decodes a `.tns` document (or a pre-OS-1.2 plain ZIP one).
 	///
-	/// Untrusted input is safe: every offset is checked, expansion is capped at 32 MiB per entry and
-	/// [`MAX_TOTAL`] in total, and XML with a DTD is refused. Checksum mismatches are reported in
+	/// Untrusted input is safe: every offset is checked, expansion is capped at 32 MiB per entry, [`MAX_XML`] for
+	/// the XML and [`MAX_TOTAL`] in total, and XML with a DTD is refused. Checksum mismatches are reported in
 	/// [`Document::warnings`], not rejected, because the handheld does not check them either.
 	///
 	/// # Errors
@@ -27,14 +30,14 @@ impl Document {
 	/// [`Error::NotTns`], [`Error::Container`] or [`Error::Entry`] for damaged input.
 	pub fn read(data: &[u8]) -> Result<Document, Error> {
 		let archive = container::parse(data)?;
-		let mut budget = MAX_TOTAL;
+		let (mut xml, mut files) = (MAX_XML, MAX_TOTAL - MAX_XML);
 		let mut warnings = Vec::new();
 		let doc_entry = archive
 			.entries
 			.iter()
 			.find(|e| e.name == "Document.xml")
 			.ok_or_else(|| Error::NotTns("no Document.xml entry".into()))?;
-		let info = parse::document(&utf8(take(doc_entry, &mut budget, &mut warnings)?, "Document.xml")?)?;
+		let info = parse::document(&utf8(take(doc_entry, &mut xml, &mut warnings)?, "Document.xml")?)?;
 
 		let mut problems: Vec<(u32, &Entry<'_>)> = archive
 			.entries
@@ -50,12 +53,12 @@ impl Document {
 		{
 			attachments.push(Attachment {
 				name: e.name.clone(),
-				data: take(e, &mut budget, &mut warnings)?,
+				data: take(e, &mut files, &mut warnings)?,
 			});
 		}
 		let mut parsed = Vec::with_capacity(problems.len());
 		for (_, e) in problems {
-			let source = utf8(take(e, &mut budget, &mut warnings)?, &e.name)?;
+			let source = utf8(take(e, &mut xml, &mut warnings)?, &e.name)?;
 			parsed.push(parse::problem(&source, &e.name, &attachments, &mut warnings)?);
 		}
 		if let Some(n) = info.problem_count.filter(|&n| n != parsed.len()) {

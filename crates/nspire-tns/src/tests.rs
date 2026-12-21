@@ -497,6 +497,21 @@ fn many_large_attachments_are_read() {
 	assert_eq!(Document::read(&package(&parts)).unwrap().attachments.len(), 6);
 }
 
+/// Four full spreadsheets in one problem open; XML has a smaller cap than photos.
+#[test]
+fn full_spreadsheets_are_read_and_xml_has_its_own_cap() {
+	let plain = |name: &str, xml: &str| data_part(name, xml.as_bytes());
+	let doc = || plain("Document.xml", &doc_xml("", 0));
+	let cells = "<c><r>1</r><f>=a1</f><d>1.5</d></c>".repeat(4 * 26 * 2500);
+	let sheets = [doc(), plain("Problem1.xml", &prob_xml("", &cells))];
+	assert_eq!(Document::read(&package(&sheets)).unwrap().problems.len(), 1);
+
+	let long = prob_xml("", &"x".repeat(30 << 20));
+	let mut parts = vec![doc()];
+	parts.extend((1..=5).map(|i| plain(&format!("Problem{i}.xml"), &long)));
+	assert!(matches!(Document::read(&package(&parts)), Err(Error::TooLarge { .. })));
+}
+
 #[test]
 fn tixc_bomb_hits_the_cap() {
 	// Small DEFLATE output, huge TIXC expansion: close references to a 60 KB tag name.

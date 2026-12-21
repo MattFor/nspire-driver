@@ -8,8 +8,9 @@ use crate::model::{
 	RunStyle, Variable, VariableKind,
 };
 
-/// Node cap per XML document: TI's largest has tens of thousands; this bounds memory on hostile input.
-const NODES_LIMIT: u32 = 1_000_000;
+/// Node cap per XML entry; it bounds memory on hostile input. Every page that fits an entry stays below it: a full
+/// spreadsheet has 460 000 nodes in 6.5 MB.
+const NODES_LIMIT: u32 = 4_000_000;
 
 fn xml(text: &str) -> Result<roxmltree::Document<'_>, String> {
 	// DTDs (and so entity declarations) are refused.

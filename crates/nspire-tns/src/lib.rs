@@ -67,5 +67,5 @@ pub use model::{
 	Run, RunStyle, Variable, VariableKind,
 };
 pub use raw::{Package, RawEntry, tixc_decode, tixc_encode};
-pub use read::MAX_TOTAL;
+pub use read::{MAX_ENTRY, MAX_TOTAL, MAX_XML};
 pub use writer::{lua_script, notes, python_module, python_program};

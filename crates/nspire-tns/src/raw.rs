@@ -41,7 +41,8 @@ impl Package {
 	/// Reads a document's entries without building a model.
 	///
 	/// It accepts exactly what [`Document::read`] accepts: every entry is decoded once under the same caps (32 MiB
-	/// per entry, [`crate::MAX_TOTAL`] in total), damaged entries are errors and protected documents are refused.
+	/// per entry, [`crate::MAX_XML`] for the XML, [`crate::MAX_TOTAL`] in total), damaged entries are errors and
+	/// protected documents are refused.
 	///
 	/// # Errors
 	/// As [`Document::read`].
