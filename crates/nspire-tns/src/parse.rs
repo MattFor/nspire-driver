@@ -12,7 +12,45 @@ use crate::model::{
 /// spreadsheet has 460 000 nodes in 6.5 MB.
 const NODES_LIMIT: u32 = 4_000_000;
 
+/// Attribute cap per element: the parser compares each attribute with all others of its element, so 100 000 of
+/// them take 18 s. TI's elements have fewer than ten.
+const ATTRIBUTES_LIMIT: usize = 1000;
+
+/// Whether an element of `text` has more than [`ATTRIBUTES_LIMIT`] attributes, counted by their quoted values.
+fn too_many_attributes(text: &str) -> bool {
+	let mut rest = text;
+	'markup: while let Some(at) = rest.find('<') {
+		rest = &rest[at..];
+		for (open, close) in [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")] {
+			if let Some(inside) = rest.strip_prefix(open) {
+				rest = inside.split_once(close).map_or("", |(_, after)| after);
+				continue 'markup;
+			}
+		}
+		let mut values = 0;
+		loop {
+			let Some(at) = rest.find(['>', '"', '\'']) else {
+				return false;
+			};
+			let quote = rest.as_bytes()[at] as char;
+			rest = &rest[at + 1..];
+			if quote == '>' {
+				break;
+			}
+			values += 1;
+			if values > ATTRIBUTES_LIMIT {
+				return true;
+			}
+			rest = rest.split_once(quote).map_or("", |(_, after)| after);
+		}
+	}
+	false
+}
+
 fn xml(text: &str) -> Result<roxmltree::Document<'_>, String> {
+	if too_many_attributes(text) {
+		return Err(format!("an element has more than {ATTRIBUTES_LIMIT} attributes"));
+	}
 	// DTDs (and so entity declarations) are refused.
 	let options = ParsingOptions {
 		allow_dtd: false,
@@ -337,6 +375,26 @@ fn push_run(runs: &mut Vec<Run>, text: &str, style: RunStyle) {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn an_element_with_too_many_attributes_is_refused() {
+		let attrs = |n: usize| (0..n).map(|i| format!(" a{i}='>'")).collect::<String>();
+		assert!(xml(&format!("<r><e{}/></r>", attrs(ATTRIBUTES_LIMIT))).is_ok());
+		// Behind a comment, CDATA or an instruction with a lone quote, too.
+		for before in ["", "<!-- ' -->", "<![CDATA[ ' ]]>", "<?p ' ?>"] {
+			let e = xml(&format!("<r>{before}<e{}/></r>", attrs(100_000))).unwrap_err();
+			assert!(e.contains("more than 1000 attributes"), "{before}: {e}");
+		}
+		// Cut off anywhere: refused by the parser, never read for ever.
+		let whole = format!("<r><!--'--><![CDATA[']]><?p '?><e{}/></r>", attrs(3));
+		for end in 0..whole.len() {
+			assert!(xml(&whole[..end]).is_err(), "{}", &whole[..end]);
+		}
+		assert!(xml(&"<".repeat(1_000_000)).is_err());
+		// Quotes in text, comments and scripts are not attributes.
+		let quotes = "\"'".repeat(5000);
+		assert!(xml(&format!("<r><!--{quotes}--><![CDATA[<{quotes}]]>{quotes}<e/></r>")).is_ok());
+	}
 
 	#[test]
 	fn r2dtotree_minimal_and_styled() {
