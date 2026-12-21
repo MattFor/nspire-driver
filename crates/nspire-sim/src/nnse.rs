@@ -35,6 +35,8 @@ pub(crate) struct NnseLink {
 	pub(crate) last_host_seq: Option<u16>,
 	/// Seconds since 1970 from the host's TIME reply.
 	pub(crate) host_time: Option<u32>,
+	/// The time zone in the same reply: seconds west of UTC and the daylight-saving flag.
+	pub(crate) host_zone: Option<(i32, u32)>,
 }
 
 impl NnseLink {
@@ -249,6 +251,12 @@ impl Device {
 				let p = &f.payload;
 				if let Some(link) = self.nnse() {
 					link.host_time = Some(u32::from_be_bytes([p[1], p[2], p[3], p[4]]));
+					link.host_zone = match p[..] {
+						[_, _, _, _, _, _, _, _, _, a, b, c, d, e, f, g, h] => {
+							Some((i32::from_be_bytes([a, b, c, d]), u32::from_be_bytes([e, f, g, h])))
+						}
+						_ => None,
+					};
 					if link.state == NnseState::WaitTime {
 						link.state = NnseState::Up;
 					}
