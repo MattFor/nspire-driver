@@ -3,6 +3,7 @@
 //! [`Error::Busy`]. A request waits for the one running at most a few seconds (`queue_wait`), then gets
 //! [`Error::Busy`]: a slow or hung handheld never holds up a second client for minutes.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -142,8 +143,7 @@ enum Slot {
 /// Shared ownership of one opened calculator.
 pub struct DeviceHandle {
 	/// Taken before `slot` by every request, the lease and its end: the running request and its start.
-	turn: Mutex<Option<(&'static str, Instant)>>,
-	turn_free: Condvar,
+	turns: Turns,
 	/// How long a request waits for the turn before it gets `Busy`.
 	queue_wait: Duration,
 	slot: Mutex<Slot>,
@@ -175,13 +175,61 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 	m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Who uses the link and who waits for it, first come, first served: a program that asks again and again (the
+/// mount) never keeps another one out.
+#[derive(Default)]
+struct Turns {
+	queue: Mutex<Queue>,
+	moved: Condvar,
+}
+
+#[derive(Default)]
+struct Queue {
+	/// The running request and its start.
+	running: Option<(&'static str, Instant)>,
+	/// Tickets of the waiting requests, the next one first.
+	waiting: VecDeque<u64>,
+	tickets: u64,
+}
+
+impl Turns {
+	/// Wait for the requests that came before: at most `wait`, then the running one and its start (`None` between
+	/// two requests). Without `wait`, as long as it takes.
+	fn take(
+		&self,
+		op: &'static str,
+		wait: Option<Duration>,
+	) -> std::result::Result<Turn<'_>, Option<(&'static str, Instant)>> {
+		let deadline = wait.map(|w| Instant::now() + w);
+		let mut q = lock(&self.queue);
+		let ticket = q.tickets;
+		q.tickets += 1;
+		q.waiting.push_back(ticket);
+		while q.running.is_some() || q.waiting.front() != Some(&ticket) {
+			let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+			q = match left {
+				Some(l) if l.is_zero() => {
+					q.waiting.retain(|&t| t != ticket);
+					self.moved.notify_all();
+					return Err(q.running);
+				}
+				Some(l) => self.moved.wait_timeout(q, l).unwrap_or_else(|e| e.into_inner()).0,
+				None => self.moved.wait(q).unwrap_or_else(|e| e.into_inner()),
+			};
+		}
+		q.waiting.pop_front();
+		q.running = Some((op, Instant::now()));
+		Ok(Turn(self))
+	}
+}
+
 /// The right to use the link, held for one request; frees it on drop.
-struct Turn<'a>(&'a DeviceHandle);
+struct Turn<'a>(&'a Turns);
 
 impl Drop for Turn<'_> {
 	fn drop(&mut self) {
-		*lock(&self.0.turn) = None;
-		self.0.turn_free.notify_all();
+		lock(&self.0.queue).running = None;
+		self.0.moved.notify_all();
 	}
 }
 
@@ -195,8 +243,7 @@ impl DeviceHandle {
 		queue_wait: Duration,
 	) -> Arc<DeviceHandle> {
 		Arc::new(DeviceHandle {
-			turn: Mutex::new(None),
-			turn_free: Condvar::new(),
+			turns: Turns::default(),
 			queue_wait,
 			watch: device.transport().watch(),
 			on_lost: Arc::clone(&device.transport().on_lost),
@@ -238,27 +285,18 @@ impl DeviceHandle {
 		self.leased.load(Ordering::SeqCst)
 	}
 
-	/// Wait for the running request to end: at most `wait`, then [`Error::Busy`] naming it; `None` waits as long
-	/// as it takes (only for the end of a lease, which must not fail).
+	/// Wait for the requests that came before to end: at most `wait`, then [`Error::Busy`] naming the running one;
+	/// `None` waits as long as it takes (only for the end of a lease, which must not fail).
 	fn turn(&self, op: &'static str, wait: Option<Duration>) -> Result<Turn<'_>> {
-		let deadline = wait.map(|w| Instant::now() + w);
-		let mut t = lock(&self.turn);
-		while let Some((running, since)) = *t {
-			let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
-			t = match left {
-				Some(l) if l.is_zero() => {
-					return Err(Error::Busy(format!(
-						"{} is handling another request ({running}, {} s so far); try again when it ends",
-						self.label,
-						since.elapsed().as_secs()
-					)));
-				}
-				Some(l) => self.turn_free.wait_timeout(t, l).unwrap_or_else(|e| e.into_inner()).0,
-				None => self.turn_free.wait(t).unwrap_or_else(|e| e.into_inner()),
-			};
-		}
-		*t = Some((op, Instant::now()));
-		Ok(Turn(self))
+		self.turns.take(op, wait).map_err(|running| {
+			let which = running.map_or(String::new(), |(op, since)| {
+				format!(" ({op}, {} s so far)", since.elapsed().as_secs())
+			});
+			Error::Busy(format!(
+				"{} is handling another request{which}; try again when it ends",
+				self.label
+			))
+		})
 	}
 
 	/// Close for good: later requests fail with `Disconnected`, a lease is cut, and the USB handle is released as
@@ -539,5 +577,38 @@ impl Calculator for HandleCalc {
 
 	fn set_cancel(&mut self, cancel: Option<Cancel>) {
 		self.1 = cancel;
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn requests_get_the_link_in_the_order_they_came() {
+		let turns = Turns::default();
+		let served = Mutex::new(Vec::new());
+		let first = turns.take("first", None);
+		std::thread::scope(|s| {
+			for n in 0..8 {
+				let (turns, served) = (&turns, &served);
+				s.spawn(move || {
+					// The third one gives up; those behind it keep their order.
+					let wait = (n == 2).then_some(Duration::from_millis(1));
+					if let Ok(_turn) = turns.take("next", wait) {
+						lock(served).push(n);
+					}
+				});
+				while lock(&turns.queue).tickets < n + 2 {
+					std::thread::yield_now();
+				}
+			}
+			while lock(&turns.queue).waiting.len() > 7 {
+				std::thread::yield_now();
+			}
+			drop(first);
+		});
+		assert_eq!(*lock(&served), [0, 1, 3, 4, 5, 6, 7]);
+		assert!(turns.take("last", Some(Duration::ZERO)).is_ok());
 	}
 }

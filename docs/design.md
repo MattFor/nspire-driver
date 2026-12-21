@@ -81,7 +81,8 @@ and 16-bit colour), OS extension and quirks, and every crate's test suite runs a
     `{"id": 1, "error": {"kind": "<nspire_link::Error variant>", "message": "..."}}`.
   - `nspired::Client` implements `nspire_link::Calculator` over this socket.
 - Requests to one device are serialised; the FUSE layer and IPC clients share the same device handle. A request
-  waits at most 3 s (`Config::queue_wait`) for the one running, then gets `Busy` naming it (see "Waits").
+  waits at most 3 s (`Config::queue_wait`) for the ones that came before it, first come, first served, then gets
+  `Busy` naming the running one (see "Waits").
 - Wine bridge (see `wine-bridge.md`): a loopback TCP listener on 127.0.0.1 guarded by a random token in a 0600
   file under `$XDG_RUNTIME_DIR` (Wine's Winsock has no AF_UNIX). It grants the TI software an exclusive raw lease
   on a device's bulk pipes (read/write/abort, zero-length packet on short-packet-terminate, arrival/removal
