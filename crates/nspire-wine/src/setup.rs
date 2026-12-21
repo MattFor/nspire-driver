@@ -295,7 +295,6 @@ pub fn undo(prefix: &Path, wine: &OsStr) -> Result<Report, SetupError> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use std::os::unix::fs::PermissionsExt;
 
 	const APP: &str = "drive_c/Program Files/TI Education/TI-Nspire CX CAS Student Software";
 
@@ -326,9 +325,9 @@ mod tests {
 				)
 				.unwrap();
 			}
-			let wine = root.join("wine");
+			let source = root.join("wine.sh");
 			fs::write(
-				&wine,
+				&source,
 				r#"#!/bin/sh
 printf '%s\n' "$*" >> "$WINEPREFIX/../wine-calls.log"
 case "$2" in
@@ -337,7 +336,15 @@ esac
 "#,
 			)
 			.unwrap();
-			fs::set_permissions(&wine, fs::Permissions::from_mode(0o755)).unwrap();
+			// A test on another thread that forks while we hold a program open for writing makes it "Text file busy"
+			// here, so another process writes the program.
+			let wine = root.join("wine");
+			let installed = Command::new("install")
+				.arg("-m755")
+				.args([&source, &wine])
+				.status()
+				.unwrap();
+			assert!(installed.success());
 			let dll = root.join("nspire_wine.dll");
 			fs::write(&dll, format!("MZ...{MARKER}...v1")).unwrap();
 			Fake {
