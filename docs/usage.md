@@ -18,12 +18,18 @@ Keys go 250 ms apart, as TI's software sends them, from every program and every 
 ## TI's software under Wine
 
 Wine has no working WinUSB, so TI's software cannot see a calculator on its own. The bridge is a replacement
-`winusb.dll` that forwards TI's USB calls to `nspired`. Build it (needs mingw-w64) and set it up once per Wine
-prefix that has TI's software:
+`winusb.dll` that forwards TI's USB calls to `nspired`. Set it up once per Wine prefix that has TI's software:
+
+```sh
+nspired wine-setup ~/.wine-ti              # --undo removes it
+```
+
+When `nspired` finds no `winusb.dll` (after `cargo install`, for example), it prints the commands that download and
+check the one of its release. Then run it again with `--dll FILE`. To build the DLL from source (needs mingw-w64):
 
 ```sh
 cargo build --release -p nspire-wine --target x86_64-pc-windows-gnu
-nspired wine-setup ~/.wine-ti --dll target/x86_64-pc-windows-gnu/release/nspire_wine.dll   # --undo removes it
+nspired wine-setup ~/.wine-ti --dll target/x86_64-pc-windows-gnu/release/nspire_wine.dll
 ```
 
 Then restart `nspired`: the bridge runs whenever a prefix is set up (`nspired --wine-bridge` forces it). While

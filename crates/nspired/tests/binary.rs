@@ -50,6 +50,33 @@ fn stop(mut child: Child) -> std::process::ExitStatus {
 	}
 }
 
+/// `cargo install` brings no bridge DLL: wine-setup names this version's download and its checksums.
+#[test]
+fn wine_setup_without_the_dll_names_the_download() {
+	let dir = TestDir::new();
+	let bin = dir.path().join("bin");
+	fs::create_dir(&bin).unwrap();
+	// `cp`, not `fs::copy`: a test that forks meanwhile would hold the copy open for writing ("Text file busy").
+	assert!(Command::new("cp").arg(BIN).arg(&bin).status().unwrap().success());
+	let prefix = dir.path().join("prefix");
+	fs::create_dir(&prefix).unwrap();
+	let out = Command::new(bin.join("nspired"))
+		.args(["wine-setup".as_ref(), prefix.as_os_str()])
+		.env("XDG_CONFIG_HOME", dir.path().join("config"))
+		.output()
+		.unwrap();
+	assert_eq!(out.status.code(), Some(1));
+	let err = String::from_utf8(out.stderr).unwrap();
+	let release = format!(
+		"https://github.com/MattFor/nspire-driver/releases/download/v{}",
+		env!("CARGO_PKG_VERSION")
+	);
+	let dll = format!("{release}/nspire-wine-v{}-winusb.dll", env!("CARGO_PKG_VERSION"));
+	assert!(err.contains(&dll), "{err}");
+	assert!(err.contains(&format!("{release}/SHA256SUMS")), "{err}");
+	assert!(!dir.path().join("config").exists(), "no prefix is recorded");
+}
+
 #[test]
 fn version_help_and_usage_errors() {
 	let out = Command::new(BIN).arg("--version").output().unwrap();

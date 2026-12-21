@@ -167,6 +167,24 @@ fn backend(config: &mut Config) -> Result<Backend, Failure> {
 	Ok((Arc::new(UsbBus::new()), Arc::new(DesktopNotifier::new())))
 }
 
+/// What to do without a bridge DLL. The release's own checksum file holds its checksum: the DLL is built with the
+/// release, after this text.
+fn no_dll() -> String {
+	let version = env!("CARGO_PKG_VERSION");
+	let release = concat!(
+		env!("CARGO_PKG_REPOSITORY"),
+		"/releases/download/v",
+		env!("CARGO_PKG_VERSION")
+	);
+	let asset = format!("nspire-wine-v{version}-winusb.dll");
+	format!(
+		"cannot find the bridge DLL (winusb.dll). Download the one of nspired {version}, check it, and run \
+		 wine-setup again with --dll {asset}:\n  \
+		 curl -fLO {release}/{asset}\n  \
+		 curl -fL {release}/SHA256SUMS | sha256sum --check --ignore-missing"
+	)
+}
+
 /// The bridge DLL: `<prefix>/lib/nspire-driver/winusb.dll` next to an installed `nspired`, or the cross build
 /// in a cargo target directory (`target/x86_64-pc-windows-gnu/<profile>/nspire_wine.dll`).
 fn find_dll() -> Option<PathBuf> {
@@ -203,13 +221,7 @@ fn wine_setup(args: &[OsString]) -> Result<(), Failure> {
 	let report = if undo {
 		nspire_wine::setup::undo(&prefix, &wine)
 	} else {
-		let dll = dll.or_else(find_dll).ok_or_else(|| {
-			Failure::Other(
-				"cannot find the bridge DLL (winusb.dll); build it with `cargo build -p nspire-wine --target \
-				 x86_64-pc-windows-gnu` and pass it with --dll"
-					.into(),
-			)
-		})?;
+		let dll = dll.or_else(find_dll).ok_or_else(|| Failure::Other(no_dll()))?;
 		nspire_wine::setup::install(&prefix, &dll, &wine)
 	}
 	.map_err(|e| Failure::Other(e.to_string()))?;

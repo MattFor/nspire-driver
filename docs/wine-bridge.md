@@ -117,8 +117,7 @@ Evidence: import tables (`x86_64-w64-mingw32-objdump -p`), JNI export names, the
    This leaves `system32` untouched. A TI update that replaces `jre\` removes the shim, so the setup
    step must be idempotent and the launcher should re-check it.
 
-`nspire_wine::setup` does all three steps; `nspired wine-setup <prefix>` / `--undo` will call it (until
-then: `cargo run -p nspire-wine --example wine-setup -- <prefix> <nspire_wine.dll>`, or `-- --undo <prefix>`).
+`nspire_wine::setup` does all three steps for `nspired wine-setup <prefix>`; `--undo` reverts them.
 
 - **Install** refuses a directory without `system.reg` and `drive_c`, and a prefix with no
   `Program Files*\TI Education\*` product that has both `jre\bin\java.exe` and
