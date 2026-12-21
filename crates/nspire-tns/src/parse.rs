@@ -12,9 +12,10 @@ use crate::model::{
 /// spreadsheet has 460 000 nodes in 6.5 MB.
 const NODES_LIMIT: u32 = 4_000_000;
 
-/// Attribute cap per element: the parser compares each attribute with all others of its element, so 100 000 of
-/// them take 18 s. TI's elements have fewer than ten.
-const ATTRIBUTES_LIMIT: usize = 1000;
+/// Attribute cap per element: the parser compares each attribute with all others of its element, so 100 000 in one
+/// take 18 s, and 32 MiB of elements with 1000 each take 10 s (with 100 each 2.5 s, with a few 1.4 s). TI's
+/// elements have fewer than ten.
+const ATTRIBUTES_LIMIT: usize = 100;
 
 /// Whether an element of `text` has more than [`ATTRIBUTES_LIMIT`] attributes, counted by their quoted values.
 fn too_many_attributes(text: &str) -> bool {
@@ -383,7 +384,7 @@ mod tests {
 		// Behind a comment, CDATA or an instruction with a lone quote, too.
 		for before in ["", "<!-- ' -->", "<![CDATA[ ' ]]>", "<?p ' ?>"] {
 			let e = xml(&format!("<r>{before}<e{}/></r>", attrs(100_000))).unwrap_err();
-			assert!(e.contains("more than 1000 attributes"), "{before}: {e}");
+			assert!(e.contains("more than 100 attributes"), "{before}: {e}");
 		}
 		// Cut off anywhere: refused by the parser, never read for ever.
 		let whole = format!("<r><!--'--><![CDATA[']]><?p '?><e{}/></r>", attrs(3));
