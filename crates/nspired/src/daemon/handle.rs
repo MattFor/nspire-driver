@@ -157,7 +157,7 @@ pub struct DeviceHandle {
 	last_op: Mutex<&'static str>,
 	/// An operation that failed because the device went away.
 	interrupted: Mutex<Option<&'static str>>,
-	/// `install_os` succeeded: the calculator is about to reboot.
+	/// `install_os` reached 100 %: the calculator is about to reboot.
 	expect_reboot: AtomicBool,
 	/// Wakes the device manager.
 	on_lost: Arc<dyn Fn() + Send + Sync>,
@@ -526,11 +526,15 @@ impl Calculator for HandleCalc {
 	}
 
 	fn install_os(&mut self, image: &[u8], progress: &mut dyn FnMut(Progress)) -> Result<()> {
-		let r = self.run("install_os", |d| d.install_os(image, progress));
-		if r.is_ok() {
-			self.0.expect_reboot.store(true, Ordering::SeqCst);
-		}
-		r
+		self.run("install_os", |d| {
+			d.install_os(image, &mut |p| {
+				// From 100 % on the calculator may leave the bus, while the link still reads its last frames.
+				if p.done == p.total {
+					self.0.expect_reboot.store(true, Ordering::SeqCst);
+				}
+				progress(p);
+			})
+		})
 	}
 
 	fn set_cancel(&mut self, cancel: Option<Cancel>) {

@@ -176,8 +176,7 @@ fn reboot_after_os_install_is_recognised() {
 		.unwrap();
 	assert!(steps > 0);
 	assert_eq!(sim.installed_os_images().len(), 1);
-	// The real handheld now reboots by itself. The simulator only does once the host reads the last progress
-	// frame, which nspire-link leaves unread, so the reboot is a power cycle here.
+	// The real handheld now reboots by itself. The simulator does not always, so the reboot is a power cycle here.
 	sim.power_off();
 	let n = h.notes.wait_for("is restarting");
 	assert_eq!(n.urgency, Urgency::Normal);
@@ -193,6 +192,29 @@ fn reboot_after_os_install_is_recognised() {
 	h.notes.wait_for("is back");
 	// The pinned client finds the calculator again by its ID.
 	assert_eq!(c.info().unwrap().os_version, version);
+}
+
+/// The real handheld may leave the bus while the daemon still reads what follows its 100 % frame.
+#[test]
+fn a_reboot_before_the_os_install_returns_is_recognised() {
+	let h = Harness::start();
+	let (sim, id) = h.attach(Model::NspireCx2TCas);
+	let calc = h.mounter.calc(&h.ready(id).mount.unwrap());
+	let version = nspire_link::Version {
+		major: 6,
+		minor: 5,
+		patch: 0,
+		build: 1,
+	};
+	let image = os_image(&sim.profile().os_extension, version, 4000);
+	let installed = calc.lock().unwrap().install_os(&image, &mut |p| {
+		if p.done == p.total {
+			sim.power_off();
+			h.notes.wait_for("is restarting");
+		}
+	});
+	assert!(installed.is_ok(), "{installed:?}");
+	h.gone(id);
 }
 
 #[test]
