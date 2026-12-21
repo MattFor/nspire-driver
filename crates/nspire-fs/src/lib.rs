@@ -39,8 +39,10 @@
 //! **Reading.** The first read of an open file fetches all of it; handles open on the same file share that
 //! copy, which is dropped when the last one closes. Even reading a few bytes therefore transfers the whole
 //! file, and on OS 6.4 every transfer shows a dialog on the handheld, which the daemon has `nspire-link`
-//! dismiss. File managers sniff the first bytes of files whose name does not tell their type; a MIME type
-//! registered for `*.tns` (shared-mime-info glob) saves them a download per file. When the fetched copy's size
+//! dismiss. File managers sniff the first bytes of files whose name does not tell their type. GIO marks such an
+//! open with `O_NOATIME`: the mount refuses it (`EACCES`) for a file it has not fetched, and GIO goes by the name.
+//! For the others, a MIME type registered for `*.tns` (shared-mime-info glob) saves a download per file. When the
+//! fetched copy's size
 //! differs from the listed one (another program changed the file), the kernel is told to drop the size it
 //! cached, so a reader gets the whole file.
 //!

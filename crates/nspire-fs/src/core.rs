@@ -954,6 +954,13 @@ impl Core {
 		result
 	}
 
+	/// Whether a read of this file would download it.
+	pub(crate) fn unread(&self, ino: u64) -> bool {
+		self.state()
+			.node(ino)
+			.is_ok_and(|n| n.kind == EntryKind::File && n.data.is_none())
+	}
+
 	pub(crate) fn open(&self, ino: u64, write: bool) -> Result<u64, Errno> {
 		let mut st = self.state();
 		let n = st.node(ino)?;

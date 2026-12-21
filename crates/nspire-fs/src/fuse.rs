@@ -221,6 +221,12 @@ impl Filesystem for NspireFs {
 
 	/// Never waits for the calculator, as `readdir`, `releasedir` and the callbacks below `statfs`.
 	fn open(&self, req: &Request, ino: INodeNo, flags: OpenFlags, _kill_suid_gid: bool, reply: ReplyOpen) {
+		// GIO (every GTK file manager) opens a file this way to guess its type from the first bytes, which would
+		// download all of it and open a dialog on the handheld. EACCES makes GIO go by the name; backup programs that
+		// use the flag open the file again without it.
+		if flags.0 & libc::O_NOATIME != 0 && self.core.unread(ino.0) {
+			return reply.error(Errno::EACCES);
+		}
 		match self.core.open(ino.0, flags.acc_mode() != OpenAccMode::O_RDONLY) {
 			Ok(fh) => {
 				opened(&self.openers, tgid(req.pid()), fh);

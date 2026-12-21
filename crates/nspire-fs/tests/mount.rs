@@ -5,7 +5,7 @@
 //! is skipped with a message when `/dev/fuse` or `fusermount3` is missing.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -1096,4 +1096,48 @@ sys.stdout.buffer.write(got["data"])
 		String::from_utf8_lossy(&out.stderr)
 	);
 	assert_eq!(out.stdout, data(1000));
+}
+
+/// With two MIME types for `*.tns` (Wine adds one for TI's software) GIO reads a file to choose. On the mount it
+/// must go by the name: no download, so no dialog and no key press on the handheld.
+#[test]
+fn a_file_manager_types_a_document_without_a_download() {
+	use std::os::unix::fs::OpenOptionsExt;
+	need_fuse!();
+	let env = Env::with("gio-type", Model::NspireCx2TCas.profile(), opts(), |sim| {
+		sim.add_file("/notes.tns", &data(3000)).unwrap();
+	});
+	let path = env.p("notes.tns");
+	let sniff = || OpenOptions::new().read(true).custom_flags(libc::O_NOATIME).open(&path);
+	assert_eq!(sniff().unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+	if Command::new("gio").arg("help").output().is_ok() {
+		// This desktop's own types must not decide the test.
+		let types = scratch("gio-type-mime");
+		fs::create_dir_all(types.join("mime")).unwrap();
+		fs::write(
+			types.join("mime/globs2"),
+			"50:application/x-test-one:*.tns\n50:application/x-test-two:*.tns\n",
+		)
+		.unwrap();
+		env.sim.clear_frames();
+		let out = Command::new("gio")
+			.args(["info", "-a", "standard::content-type"])
+			.arg(&path)
+			.env("XDG_DATA_HOME", &types)
+			.env("XDG_DATA_DIRS", &types)
+			.output()
+			.unwrap();
+		let typed = String::from_utf8_lossy(&out.stdout);
+		assert!(typed.contains("application/x-test-"), "{typed}");
+		assert_eq!(env.sim.frames().len(), 0, "{typed}");
+		assert_eq!(env.sim.keys(), []);
+	} else {
+		eprintln!("skipped: gio is not installed");
+	}
+	// An ordinary open reads the document, and while it is open its copy here is there for all.
+	let mut file = File::open(&path).unwrap();
+	let mut read = Vec::new();
+	file.read_to_end(&mut read).unwrap();
+	assert_eq!(read, data(3000));
+	assert!(sniff().is_ok());
 }

@@ -41,9 +41,8 @@ Started at login by `packaging/autostart/nspired.desktop` or, on systemd distros
 `packaging/systemd/nspired.service` (the installer fills in `@BINDIR@`). A second instance exits with status 3.
 SIGTERM, SIGINT and SIGHUP stop it cleanly (watchers are told, mounts released, socket removed). Install
 `packaging/mime/nspire-driver.xml` too: without a `*.tns` glob, file managers read the first bytes of every
-document to guess its type, and on a mounted calculator each such read downloads the whole file and shows a
-transfer dialog on the handheld (measured with Thunar: 2 downloads per document per folder visit; none with the
-glob).
+document to guess its type. On a mounted calculator such a read would download the whole file and show a transfer
+dialog on the handheld. The mount refuses it to GIO file managers, which mark it (`O_NOATIME`), but not to others.
 
 ## Where calculators are mounted
 

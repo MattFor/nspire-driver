@@ -55,9 +55,11 @@ to overwrite a file it did not install. `--no-udev` leaves the rule out; `--bin-
 from `DIR` instead of building.
 
 The MIME type works only while it is the one `*.tns` type. Wine writes a second one when TI's software is installed
-(`~/.local/share/mime/packages/x-wine-extension-tns.xml`). GIO is then unsure of the type and reads every `.tns` file
-to guess it: on a mounted calculator, a file manager downloads each document of a folder it shows. Remove Wine's
-type, then run `update-mime-database ~/.local/share/mime`. Wine can write it again when TI's software runs.
+(`~/.local/share/mime/packages/x-wine-extension-tns.xml`). A file manager is then unsure of the type and reads every
+`.tns` file to guess it. A mounted calculator refuses that read to file managers that use GIO (Thunar, Nautilus,
+Nemo, Caja, PCManFM), and they go by the name. Another one (KDE's Dolphin) can download each document of a folder it
+shows. To prevent that, remove Wine's type, then run `update-mime-database ~/.local/share/mime`. Wine can write it
+again when TI's software runs.
 
 ## USB access
 
