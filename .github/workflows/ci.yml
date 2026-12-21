@@ -99,7 +99,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      # ring (rustls, through nspire-update) compiles C for the target.
+      # aws-lc (rustls, through nspire-update) compiles C for the target.
       CC_x86_64_unknown_linux_musl: musl-gcc
     steps:
       - uses: actions/checkout@v7

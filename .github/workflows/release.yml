@@ -28,7 +28,7 @@ jobs:
           - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
     env:
       TARGET: ${{ matrix.target }}
-      # ring (rustls, through nspire-update) compiles C for the target; musl-gcc builds for the runner's architecture.
+      # aws-lc (rustls, through nspire-update) compiles C for the target; musl-gcc builds for the runner's architecture.
       CC_x86_64_unknown_linux_musl: musl-gcc
       CC_aarch64_unknown_linux_musl: musl-gcc
     steps:
