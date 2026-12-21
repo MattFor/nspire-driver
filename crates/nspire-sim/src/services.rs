@@ -61,6 +61,16 @@ pub(crate) enum Session {
 	},
 }
 
+/// A PutFile of the handheld to the host's file service (§12.12).
+#[derive(Clone, Debug)]
+pub(crate) struct HostPut {
+	client: u16,
+	data: Vec<u8>,
+	stop_after: Option<usize>,
+	/// The host's final status.
+	pub(crate) status: Option<u8>,
+}
+
 /// A request path field: padded, non-empty, UTF-8, shorter than 260 bytes. Returns the path and the
 /// offset after the field.
 fn path_arg(data: &[u8]) -> Result<(String, usize), u8> {
@@ -158,6 +168,9 @@ impl Device {
 				}
 			}
 			return;
+		}
+		if self.answers_host_put(&p) {
+			return self.host_files_reply(&p);
 		}
 		if self.hit(Phase::Request(p.dst_sid)) {
 			return;
@@ -580,11 +593,82 @@ impl Device {
 		}
 	}
 
+	/// The address of the handheld's own sessions to the host: `C801` over NNSE (§12.10).
+	fn own_addr(&self) -> u16 {
+		match self.profile.family() {
+			Family::CxII => 0xC801,
+			Family::Classic => self.nav_addr,
+		}
+	}
+
+	/// A packet to the host's file service, in the handheld's own session `client` or, from `SID_DISCONNECT`,
+	/// about it.
+	fn send_host_files(&mut self, src_sid: u16, data: Vec<u8>, delay: Duration) {
+		let src_addr = self.own_addr();
+		self.enqueue(
+			OutKind::Nav {
+				src_addr,
+				src_sid,
+				dst_addr: 0x6400,
+				dst_sid: SID_FILES,
+				data,
+			},
+			delay,
+		);
+	}
+
+	pub(crate) fn put_to_host(&mut self, path: &str, data: Vec<u8>, stop_after: Option<usize>) {
+		let client = self.next_device_client();
+		let mut request = vec![0x03, 0x01];
+		put_string(&mut request, path.as_bytes());
+		request.extend_from_slice(&(data.len() as u32).to_be_bytes());
+		self.host_put = Some(HostPut {
+			client,
+			data,
+			stop_after,
+			status: None,
+		});
+		self.send_host_files(client, request, RESPONSE_LATENCY);
+	}
+
+	/// Whether `p` is the host's file service answering our PutFile.
+	pub(crate) fn answers_host_put(&self, p: &NavPacket) -> bool {
+		p.src_sid == SID_FILES
+			&& p.dst_addr == self.own_addr()
+			&& self.host_put.as_ref().is_some_and(|h| h.client == p.dst_sid)
+	}
+
+	fn host_files_reply(&mut self, p: &NavPacket) {
+		let Some(put) = &mut self.host_put else { return };
+		let client = put.client;
+		let close = client.to_be_bytes().to_vec();
+		match p.data[..] {
+			[0x04] => {
+				let chunk = self.profile.chunk_size();
+				let data = std::mem::take(&mut put.data);
+				let sent = put.stop_after.unwrap_or(usize::MAX);
+				let stopped = data.chunks(chunk).len() > sent;
+				for part in data.chunks(chunk).take(sent) {
+					let mut packet = vec![0x05];
+					packet.extend_from_slice(part);
+					self.send_host_files(client, packet, Duration::ZERO);
+				}
+				if stopped {
+					self.send_host_files(SID_DISCONNECT, close, Duration::ZERO);
+				}
+			}
+			[0xFF, code] => {
+				put.status = Some(code);
+				self.send_host_files(SID_DISCONNECT, close, Duration::ZERO);
+			}
+			_ => {}
+		}
+	}
+
 	/// After a GetFile the handheld opens a session to the host's file service, sends `02` and closes it;
-	/// over NNSE a second pair follows about 1 s later, from address `C801` (§12.10).
+	/// over NNSE a second pair follows about 1 s later (§12.10).
 	fn notify_file_done(&mut self) {
 		let nnse = self.profile.family() == Family::CxII;
-		let src_addr = if nnse { 0xC801 } else { self.nav_addr };
 		for pair in 0..if nnse { 2 } else { 1 } {
 			let client = self.next_device_client();
 			let first = if pair == 0 {
@@ -596,16 +680,7 @@ impl Device {
 				(client, vec![0x02], first),
 				(SID_DISCONNECT, client.to_be_bytes().to_vec(), Duration::from_millis(6)),
 			] {
-				self.enqueue(
-					OutKind::Nav {
-						src_addr,
-						src_sid,
-						dst_addr: 0x6400,
-						dst_sid: SID_FILES,
-						data,
-					},
-					delay,
-				);
+				self.send_host_files(src_sid, data, delay);
 			}
 		}
 	}

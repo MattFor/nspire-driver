@@ -288,7 +288,7 @@ impl Device {
 			}
 			return;
 		}
-		if p.dst_addr != self.nav_addr {
+		if p.dst_addr != self.nav_addr && !self.answers_host_put(&p) {
 			return;
 		}
 		if p.src_sid != 0x40DE && self.dead_clients.contains(&p.src_sid) {

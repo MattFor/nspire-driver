@@ -46,7 +46,7 @@ pub mod usb;
 mod tests;
 
 pub use calculator::{CANCEL_POLL, Calculator, Cancel};
-pub use device::{Device, KEY_PAUSE, Options, is_key_transfer};
+pub use device::{Device, KEY_PAUSE, Options, ReceivedFile, is_key_transfer};
 pub use error::{Error, Result};
 pub use link::TimeSource;
 pub use transport::{Family, Transport, TransportError};

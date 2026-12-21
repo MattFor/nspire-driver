@@ -367,8 +367,8 @@ and the handheld allocates its own when it opens a session to a host service.
 HUB_CONNECTION, SHUTDOWN, EXTECHO, LOGIN, SYNC, INSTALLOS]
 
 The service names are TI's constants in `navnet.jar`. Student Software 6.3 itself opens only 0x4020, 0x4024,
-0x4042, 0x4051, 0x4060 and 0x4080 on a handheld, and runs a host 0x4060 (with incoming and outgoing folders)
-for transfers the handheld starts. [TI]
+0x4042, 0x4051, 0x4060 and 0x4080 on a handheld. The host 0x4060 for transfers the handheld starts (§12.12) is in
+its libraries, but only a test program and classroom sessions start it. [TI]
 
 ### 3.6 Messages longer than one packet
 
@@ -1121,9 +1121,9 @@ NNSE:     C801:8013 -> 6400:4060  02        then  C801:40DE -> 6400:4060  80 13
 classic:  6401:8000 -> 6400:4060  02        then  6401:40DE -> 6400:4060  80 00
 ```
 
-The byte `02` is PROCESS_QUEUE_CMD: TI's host file service hands it to the application as "process the queue",
-and TI's `TI_NN_SyncProcessQueue` sends the same single byte the other way. It starts the transfers a handheld
-queues for the computer. [TI]
+The byte `02` is PROCESS_QUEUE_CMD: "process your queue", which asks the other side to send what it has queued for
+the sender. TI's host file service hands it to the application and answers nothing; TI's `TI_NN_SyncProcessQueue`
+sends the same single byte the other way. [TI] A computer without a queue has nothing to do.
 
 [addition 2026-11-18, nspire-sim, from the 2026-11-17 probe logs] [HW] The device client ID increments per
 notification (`8010`, `8011`, …). The first `02` came 8 ms after the host's closing `FF 00` of the GetFile, its
@@ -1151,6 +1151,32 @@ on the home screen, OS 6.4.0.74, both configurations not yet compared):
   dialog changed nothing. Enter would choose "Open" on the PutFile dialog.
 - A host that wants to leave the screen as it found it compares screenshots: one before the request, then
   after it until the screen differs and holds still for one more capture, then one Esc.
+
+### 12.12 Documents that the handheld sends
+
+[TI] Not yet seen on a handheld. TI's host file service takes the commands of §12.1 in a session that the other
+side opens to 0x4060:
+
+- `02` (PROCESS_QUEUE) and `06` (EMPTY_QUEUE) go to the application; no answer.
+- `03` is the PutFile of §12.4 with the roles swapped:
+
+```
+IN  03 01 <path> [4 size]
+OUT 04                       ready, or FF xx at once
+IN  05 <chunk>  ...          no replies; the host waits up to 62 s for each
+OUT FF 00                    stored, or FF xx
+```
+
+The application may refuse the path before the `04`; without a classroom session TI's answers `FF 17`. After a receive
+error the host reads what is on its way, sends `FF xx` and waits for a two-byte `FF xx`. Paths are shorter than 244
+bytes.
+
+Two points are guesses: which menu of the handheld starts such a transfer to a computer, and that over NNSE its
+session comes from `C801` and takes answers at that address, as in §12.10.
+
+`nspire-link` serves this only after `Device::accept_files(true)`. It keeps the file name, not the folder. It refuses
+names that are not plain `.tns` names (`FF 16`, `FF 15`) and more than 128 MiB (`FF 01`). It waits 10 s, not 62 s, for
+a chunk, then sends `FF 0D`. By default `03` stays unanswered over NNSE and gets the classic NACK.
 
 ## 13. OS installation 0x4080
 

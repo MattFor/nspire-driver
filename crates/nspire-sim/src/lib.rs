@@ -13,6 +13,7 @@
 //! - services: echo, device information (CX II extended records too), screenshot with TI's own RLE encoder,
 //!   key presses, file management with OS 6.4 semantics (transfer dialogs, `FF 18`, `FF 0C`, `FF 0F`, wedged
 //!   session after `FF 09`, the post-GetFile notifications, the NewFolder crash), OS installation;
+//! - a document that the handheld sends to the host's file service, from TI's code, not from a handheld;
 //! - re-open without reset (the NNSE device stays silent), unplug, power-off, reboot and re-enumeration.
 //!
 //! # Opening a simulated device

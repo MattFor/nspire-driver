@@ -8,11 +8,14 @@ use log::{debug, info, warn};
 use crate::calculator::{Calculator, Cancel};
 use crate::error::{Error, Result};
 use crate::keys;
-use crate::link::{Link, LinkConfig, TimeSource};
+use crate::link::{Link, LinkConfig, Peer, TimeSource};
 use crate::packet::{Packet, addr, sid};
 use crate::path;
 use crate::screen;
-use crate::services::{self, CANCELLED, NO_MORE_ENTRIES, OK, file, status, status_error};
+use crate::services::{
+	self, BAD_EXTENSION, CANCELLED, FORBIDDEN_NAME, NO_MORE_ENTRIES, OK, PROTOCOL_ERROR, STORAGE_FULL, file, status,
+	status_error,
+};
 use crate::transport::{Family, Transport, TransportError};
 use crate::types::{DeviceInfo, DirEntry, EntryKind, Key, Progress, Screenshot, Version};
 
@@ -39,6 +42,19 @@ impl Default for Options {
 		}
 	}
 }
+
+/// A document that the handheld sent to the computer ([`Device::receive_file`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ReceivedFile {
+	/// Its file name, without a folder: a plain name that ends in `.tns`, safe to join to a local folder.
+	pub name: String,
+	/// Its contents.
+	pub data: Vec<u8>,
+}
+
+/// The largest document [`Device::receive_file`] takes; the largest handheld storage is about 115 MB.
+const MAX_RECEIVED: usize = 128 << 20;
 
 /// Pause after each key, before its session closes, as TI's software does (it waits 250 ms). One call that sent
 /// 50 keys in 0.55 s made a CX II-T on OS 6.4 leave USB and restart. [`Device`] holds the link while it waits, so
@@ -367,6 +383,105 @@ impl<T: Transport> Device<T> {
 		self.rebooting = false;
 		self.os_asked = false;
 		self.link.reset()
+	}
+
+	/// Let the handheld send documents to this computer (protocol.md §12.12), or refuse them, which is the default.
+	/// TI's software never offers this to one handheld, and it is not confirmed on a real one. While it is on, call
+	/// [`Device::receive_file`] often: a handheld waits for its answer.
+	pub fn accept_files(&mut self, on: bool) {
+		self.link.set_host_files(on);
+	}
+
+	/// Wait at most `wait` for the handheld to start sending a document, then receive all of it. `None` when it
+	/// sent nothing. Needs [`Device::accept_files`]. It never resets the link: on a broken one it returns `None` at
+	/// once, and the next request recovers it.
+	pub fn receive_file(&mut self, wait: Duration) -> Result<Option<ReceivedFile>> {
+		if self.rebooting || self.link.is_broken() {
+			return Ok(None);
+		}
+		let deadline = crate::link::deadline(wait);
+		loop {
+			let left = deadline.saturating_duration_since(std::time::Instant::now());
+			let Some(p) = self.link.recv_host_file(None, left)? else {
+				return Ok(None);
+			};
+			// PROCESS_QUEUE (02) and EMPTY_QUEUE (06) get no answer from TI either, and nothing is queued here.
+			if p.src_sid == sid::DISCONNECT || p.data.first() != Some(&file::PUT) {
+				debug!("host file service: {} ignored", crate::link::hex(&p.data));
+				continue;
+			}
+			let peer = Peer::of(&p);
+			let received = self.receive_from(peer, &p.data);
+			let code = match &received {
+				Ok(_) => OK,
+				Err((code, _)) => *code,
+			};
+			let answered = if self.link.is_broken() {
+				Ok(())
+			} else {
+				self.answer(peer, vec![0xFF, code])
+			};
+			return match received {
+				Ok(f) => answered.map(|()| Some(f)),
+				Err((_, e)) => Err(e),
+			};
+		}
+	}
+
+	/// Take one PutFile of the handheld up to its last chunk. An error carries the status to answer with.
+	fn receive_from(&mut self, peer: Peer, request: &[u8]) -> std::result::Result<ReceivedFile, (u8, Error)> {
+		const OP: &str = "receive";
+		let refused = |code, name: &str| (code, status_error(code, OP, name));
+		// `03 01`, the padded path, then the size in the last 4 bytes (§12.4).
+		let (Some(&file::DOCUMENT), Some((head, size))) = (request.get(1), request.split_last_chunk::<4>()) else {
+			return Err((PROTOCOL_ERROR, unexpected(OP, "", request)));
+		};
+		let path = path::read_cstr(head.get(2..).unwrap_or_default());
+		let name = path.rsplit('/').next().unwrap_or_default().to_owned();
+		if name.is_empty() || path::validate(&format!("/{name}")).is_err() {
+			return Err(refused(FORBIDDEN_NAME, &name));
+		}
+		if !name.ends_with(".tns") {
+			return Err(refused(BAD_EXTENSION, &name));
+		}
+		let total = u32::from_be_bytes(*size) as usize;
+		if total > MAX_RECEIVED {
+			return Err((
+				STORAGE_FULL,
+				Error::Refused(format!("{OP} {name}: {total} bytes is more than a document can have")),
+			));
+		}
+		self.answer(peer, vec![file::OK]).map_err(|e| (CANCELLED, e))?;
+		let mut data = Vec::new();
+		while data.len() < total {
+			let p = match self.link.recv_host_file(Some(peer), self.opts.timeout) {
+				Ok(Some(p)) => p,
+				Ok(None) => return Err((CANCELLED, Error::Transport(TransportError::Timeout))),
+				Err(e) => return Err((CANCELLED, e)),
+			};
+			match p.data.split_first() {
+				_ if p.src_sid == sid::DISCONNECT => return Err(refused(CANCELLED, &name)),
+				Some((&file::CONTENTS, chunk)) if !chunk.is_empty() && chunk.len() <= total - data.len() => {
+					data.extend_from_slice(chunk);
+				}
+				Some((0xFF, _)) => return Err(refused(CANCELLED, &name)),
+				_ => return Err((PROTOCOL_ERROR, unexpected(OP, &name, &p.data))),
+			}
+		}
+		Ok(ReceivedFile { name, data })
+	}
+
+	/// Answer a session that the handheld opened to the host's file service.
+	fn answer(&mut self, to: Peer, data: Vec<u8>) -> Result<()> {
+		self.link.send(&Packet {
+			src_addr: addr::HOST,
+			src_sid: sid::FILE,
+			dst_addr: to.addr,
+			dst_sid: to.client,
+			ack: 0,
+			seq: 0,
+			data,
+		})
 	}
 
 	/// Framing in use.
