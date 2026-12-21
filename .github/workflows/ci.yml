@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install tooling
         run: |
@@ -34,7 +34,7 @@ jobs:
           curl -fsSL -o shfmt https://github.com/mvdan/sh/releases/download/v3.14.0/shfmt_v3.14.0_linux_amd64
           sudo install shfmt /usr/local/bin/
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Rustfmt
         run: cargo fmt --all --check
@@ -62,7 +62,7 @@ jobs:
       - name: Prettier
         run: npx --yes prettier@3.9.6 --check .
 
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
   test:
     name: Test (Rust ${{ matrix.rust }})
@@ -74,7 +74,7 @@ jobs:
         # stable and the workspace's rust-version
         rust: [stable, '1.88']
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust and FUSE
         # fuse3 brings fusermount3, so the FUSE tests mount for real instead of skipping.
@@ -87,7 +87,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 install -y fuse3
           [ -w /dev/fuse ] || sudo chmod 666 /dev/fuse
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.rust }}
 
@@ -102,7 +102,7 @@ jobs:
       # aws-lc (rustls, through nspire-update) compiles C for the target.
       CC_x86_64_unknown_linux_musl: musl-gcc
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install the musl and mingw-w64 toolchains
         run: |
@@ -110,7 +110,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 install -y musl-tools gcc-mingw-w64-x86-64
           rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build static binaries
         run: |
