@@ -10,7 +10,7 @@ use std::os::unix::net::UnixStream;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{Harness, SimUsb, TestDir};
+use common::{Harness, SimUsb, TestDir, WAIT};
 use nspire_link::{Calculator, EntryKind, Error, Key, TransportError, keys};
 use nspire_sim::{Model, os_image};
 use nspired::proto::{self, MAX_JSON};
@@ -144,7 +144,7 @@ fn large_payloads_with_progress() {
 
 #[test]
 fn concurrent_clients_are_serialised() {
-	let h = Harness::start();
+	let h = Harness::start_with(|c| c.queue_wait = WAIT);
 	let (sim, id) = h.attach(Model::NspireCx2TCas);
 	h.ready(id);
 	let socket = h.socket();
@@ -465,7 +465,7 @@ fn malformed_requests_get_errors() {
 
 #[test]
 fn stuck_and_vanishing_clients_do_not_block_others() {
-	let h = Harness::start();
+	let h = Harness::start_with(|c| c.queue_wait = WAIT);
 	let (sim, id) = h.attach(Model::NspireCx2TCas);
 	h.ready(id);
 	sim.add_file("/big.tns", &vec![9u8; 2_000_000]).unwrap();
