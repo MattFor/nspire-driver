@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- The udev rule also opens Vernier's Go!Temp, Go!Link and Go!Motion sensors to the user at the computer, for Nspire
+  Desktop. Experimental: tested with simulated sensors only.
+
 ### Changed
 
 - A cancelled download stops at once, and the calculator is ready for the next request. Before, it sent the whole
