@@ -492,14 +492,15 @@ Each variable is `<e t="T" f="F" c="0"><n>name</n><p>params</p><v>value</v></e>`
 Names ignore the case of every letter, Greek and Cyrillic too. The one exception is a capital Σ after the first
 character: `stat.Σx` and `stat.σx` are two variables **[TI]**.
 
-| `t` | Type     | Example `v`                                         |
-|-----|----------|-----------------------------------------------------|
-| 1   | list     | `{1,2,3.456,7}`                                     |
-| 2   | matrix   | `[["Title","Quadratic Regression"]["RegEqn",…]]`    |
-| 3   | number   | `72.`                                               |
-| 5   | string   | `"0.927791"` (quotes included, escaped as `&quot;`) |
-| 6   | function | `Func&#13;:…&#13;:EndFunc`, parameters in `p`       |
-| 7   | program  | `Prgm&#13;:…&#13;:EndPrgm`, parameters in `p`       |
+| `t` | Type                                        | Example `v`                                         |
+|-----|---------------------------------------------|-----------------------------------------------------|
+| 1   | list                                        | `{1,2,3.456,7}`                                     |
+| 2   | matrix                                      | `[["Title","Quadratic Regression"]["RegEqn",…]]`    |
+| 3   | number: an integer, a decimal or a fraction | `72.`                                               |
+| 4   | any other expression                        | `x+1`, `√(2)`, `π`, `i+3`, `y=2*x`, `true`, `∞`     |
+| 5   | string                                      | `"0.927791"` (quotes included, escaped as `&quot;`) |
+| 6   | function                                    | `Func&#13;:…&#13;:EndFunc`, parameters in `p`       |
+| 7   | program                                     | `Prgm&#13;:…&#13;:EndPrgm`, parameters in `p`       |
 
 `f` flags seen: 0 (plain), 65536 = 0x10000 (`LibPub`, library public), 196608 = 0x30000 (`LibPriv`),
 256 (internal hidden variables), 262144 = 0x40000 (DataQuest run lists) **[files]**; the bit meanings are
@@ -1877,7 +1878,7 @@ Saved form after TI 6.3 opened and saved a Question page **[TI]**:
 
 - An open response with no answer yet keeps `qn:rstr` and `qn:rsft` as `text("")`; `qn:lout` is
   `<qn:pcnt>0.000000</qn:pcnt><qn:ornt>0</qn:ornt>`.
-- Hand-made `qn:coor` and `qn:list` bodies made TI 6.3 crash on open. For `qn:coor` TI's reader needs `qn:crct`.
+- TI 6.3 reads `qn:coor` and `qn:list` bodies only in the full form that it writes itself; `qn:coor` needs `qn:crct`.
 
 Bodies, read from TI's code **[TI]** (static reading):
 
