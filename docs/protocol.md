@@ -1063,7 +1063,10 @@ IN  FF 0D                     repeated: the sender has stopped
 TI's sender looks for a waiting two-byte `FF xx` before each write, repeats it and ends the transfer with that
 status. After its last chunk it takes the status as the final one and sends nothing. TI's receiver drops the chunks
 that still come and waits up to 62 s for any two-byte `FF xx`. [TI] `nspire-link` waits 2 s, then resets the link.
-Not yet seen on a handheld, nor is the dialog it shows after a stop.
+
+A CX II-T CAS on OS 6.4 does the same: stopped at half of a 1 MB document, it sent one more chunk, then `FF 0D`
+within the same second. The notification of §12.10 followed, but no dialog. The next request worked without a reset,
+and the same document then came whole. [HW 2026-12-21]
 
 ### 12.6 Delete, create, rename, copy
 
@@ -1087,8 +1090,8 @@ NNSE ACK (or classic ACK) of each packet.
 `mtime` is a u32 count of seconds from the handheld's own clock. On the CX II-T CAS it was **not** a calendar
 time: files written at 23:23 local time read 4920-5240, and after the handheld rebooted a new folder read 69.
 The clock counts on through auto power-off but restarts at 0 on a reboot (the unit's clock had never been set;
-the NNSE time reply did not change it). Present it as seconds since 1970 UTC when it is plausible, otherwise
-as unknown. [HW] [inferred]
+the NNSE time reply did not change it, with or without a time zone). It also ran slow against the computer: about
+50 s in 35 min. Present it as seconds since 1970 UTC when it is plausible, otherwise as unknown. [HW] [inferred]
 
 ### 12.9 Names, paths and limits
 
@@ -1142,6 +1145,7 @@ on the home screen, OS 6.4.0.74, both configurations not yet compared):
 |---------------------------------------------------------|----------------------------------------------|---------------------------|---------------------------------|
 | PutFile                                                 | "Document Received — Folder: …, Document: …" | Open (focused), Go To, OK | 250 ms                          |
 | GetFile                                                 | "Document Sent — Folder: …, Document: …"     | OK                        | 260 ms                          |
+| GetFile, stopped by the host (§12.5)                    | none                                         |                           |                                 |
 | DeleteFile                                              | "Document Deleted — Folder: …, Document: …"  | OK                        | 180-250 ms                      |
 | NewFolder, DirEnum, Attributes, device info, screenshot | none                                         |                           |                                 |
 

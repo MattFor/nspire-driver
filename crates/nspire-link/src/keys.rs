@@ -1,6 +1,7 @@
 //! Named keys for [`crate::Calculator::send_key`] (protocol.md §11).
 //!
-//! The codes are tilibs' `keysnsp.h` table (196 entries; Esc and Home verified on a CX II); each is
+//! The codes are tilibs' `keysnsp.h` table (196 entries; verified on a CX II: Esc, Home, Enter, Menu, Up, Right,
+//! Backspace, Ctrl+S, and the letters, digits and signs of `string(x^2+1/6-3)` and `saved-2026`); each is
 //! `ascii, scancode, modifier`. A few entries of that table share a code (`CTRL_A` is `A`, `SHIFT_BACKSPACE`
 //! is `BACKSPACE`, `CTRL_PI` is `SHIFT_DOWN`); they are kept as published.
 //!
