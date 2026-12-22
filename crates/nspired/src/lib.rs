@@ -173,11 +173,12 @@ pub fn port_name(bus: u8, port_chain: &[u8]) -> String {
 
 /// What to tell a user whose calculator cannot be opened for lack of permission: a udev rule that gives the
 /// logged-in user access to TI-Nspire handhelds (vendor 0451, products e010-e03f), and how to apply it without
-/// rebooting.
+/// rebooting. The file hides one of that name from a package, so it holds the rule for Vernier's sensors too.
 pub fn permission_fix(port: &str) -> String {
 	format!(
 		"No permission to open the TI-Nspire at {port}: a udev rule is missing. Install one and reload udev:\n  \
-		 echo 'SUBSYSTEM==\"usb\", ATTR{{idVendor}}==\"0451\", ATTR{{idProduct}}==\"e0[1-3][0-9a-f]\", \
+		 printf '%s\\n' 'SUBSYSTEM==\"usb\", ATTR{{idVendor}}==\"0451\", ATTR{{idProduct}}==\"e0[1-3][0-9a-f]\", \
+		 MODE=\"0660\", TAG+=\"uaccess\"' 'SUBSYSTEM==\"hidraw\", KERNELS==\"0003:08F7:000[234].*|0003:08F7:0018.*\", \
 		 MODE=\"0660\", TAG+=\"uaccess\"' | sudo tee /etc/udev/rules.d/70-ti-nspire.rules\n  \
 		 sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=0451"
 	)
@@ -262,5 +263,10 @@ mod tests {
 		assert!(f.contains("usb:1-9"));
 		assert!(f.contains("ATTR{idVendor}==\"0451\""));
 		assert!(f.contains("udevadm trigger"));
+		// The file it writes hides the packaged one of that name.
+		let packaged = include_str!("../../../packaging/udev/70-ti-nspire.rules");
+		for matched in ["e0[1-3][0-9a-f]", "0003:08F7:000[234].*|0003:08F7:0018.*"] {
+			assert!(f.contains(matched) && packaged.contains(matched), "{matched}");
+		}
 	}
 }
