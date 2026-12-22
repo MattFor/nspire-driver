@@ -502,8 +502,9 @@ character: `stat.Σx` and `stat.σx` are two variables **[TI]**.
 | 7   | program  | `Prgm&#13;:…&#13;:EndPrgm`, parameters in `p`       |
 
 `f` flags seen: 0 (plain), 65536 = 0x10000 (`LibPub`, library public), 196608 = 0x30000 (`LibPriv`),
-256 (internal hidden variables), 2, 262144 = 0x40000 (DataQuest run lists) **[files]**; the bit meanings are
-**[inferred]**. Type numbers 1, 3, 5, 6 match hackspire **[src: hackspire Document_management]**. Program
+256 (internal hidden variables), 262144 = 0x40000 (DataQuest run lists) **[files]**; the bit meanings are
+**[inferred]**. Bit 2 is a locked variable: `f="2"` after `Lock`, 65538 for a locked `LibPub` function, `f="0"` again
+after `UnLock` **[TI]**. Type numbers 1, 3, 5, 6 match hackspire **[src: hackspire Document_management]**. Program
 lines are separated by CR + `:` (`&#13;:` in XML) **[files]**.
 
 Finance Solver (Calculator, `Finance ▸ Finance Solver...`) **[TI]**: every calculation stores eight numbers in
@@ -992,7 +993,7 @@ Metadata entries (`sc:mde`), read from TI's code **[TI]** (static reading):
 | `REQAL` | `0x8000000`  | lowest API level that runs the script, `major:minor`; no entry when the user empties the field                 |
 | `TARAL` | `0x8000000`  | target API level, `major:minor`                                                                                |
 | `PERM`  | `0x8000000`  | bits: 1 unprotected, 2 view only, 4 run only, 8 locked; 0 also means unprotected; 2 and 4 come with 8 (10, 12) |
-| `PASSW` | `0x20000100` | Base64 of the SHA-1 of the password in UTF-8, in a further encoding that is not known                          |
+| `PASSW` | `0x20000100` | Base64 of two parts: the Base64 text of the SHA-1 of the password in UTF-8, then a zero byte                   |
 | `_RES`  | `0x4000000`  | the string list above                                                                                          |
 | `BLERQ` | not known    | one number; its meaning is not known                                                                           |
 
@@ -1096,11 +1097,12 @@ string cell (`="{−0.314…,…}"`), taken from `stat.values` **[TI]**.
 - The `symbolNames` are new problem variables (`sym`, `t="6"`) that hold the parameters. Their numbers go on from
   the problem's last `zzz_pN`. A Pdf's x value is in `paramValues` but gets no variable (`normPdf`: ` zzz_p5
   zzz_p6`, ` 0.5 0 1`, 3 parameters). A test's variables hold evaluated values: `a[]` is stored as `{1,2,3}`.
-- `statIndex` follows the Calculator's Statistics menu: 15 calculations (0 to 14), 13 tests from z Test 15, 8
-  intervals from 28, distributions from Normal Pdf 36. Seen: z Test 15, t Test 16, Normal Pdf 36, Normal Cdf 37,
-  t Pdf 39, χ² Cdf 43. By that order **[inferred]**: Inverse Normal 38, t Cdf 40, Inverse t 41, χ² Pdf 42, Inverse
-  χ² 44, Binomial 45 to 48, F Pdf 49, F Cdf 50; 2-Sample z Test 17, 2-Sample t Test 18, 1-Prop z Test 19, 2-Prop z
-  Test 20, χ² GOF 21, 2-Sample F Test 23.
+- `statIndex`, each number read in a file that TI saved **[TI]**: z Test 15, t Test 16, 2-Sample z Test 17, 2-Sample t
+  Test 18, 1-Prop z Test 19, 2-Prop z Test 20, χ² GOF 21, 2-Sample F Test 23, Normal Pdf 36, Normal Cdf 37, t Pdf 39,
+  t Cdf 40, χ² Pdf 42, χ² Cdf 43, F Pdf 44, F Cdf 45. The order of the Statistics menu does not give the numbers after
+  43. TI's software ends when it opens an F Pdf with 49, so write only numbers from this list.
+- `stat` is 0 for a distribution and for a test with the Data Input Method `Data`. It is 1 for `Stats` and for a test
+  without that choice (1-Prop, 2-Prop, χ² GOF) **[TI]**.
 - Each Draw adds a `TI.DataGrapher` pane (`PlotType galileoType="4"`, `mFlags` 3072) after the Lists widget, in
   Draw order. One pane: `card clay="1"`, `h1` `h2` 10000, `w1` `w2` 5000 (Lists left). Two: `clay="6"`, `h1` 10000,
   `h2` 5000 (the new pane bottom right). Three: `clay="7"`, all four 5000 (the third bottom left). A fourth Draw
@@ -1438,7 +1440,8 @@ used (`*z1**z2*`).
   hold the values. File order: the numbers, the point, its `coord_p` numbers, its text.
 - Point on a graph: `pton_g`, two `coord_p` numbers and a `text` `text_` with both numbers as `par`. A point on an axis is
   `pton_a` without a text. On a line, ray or vector `pton_l` has `t` as a length along the unit vector, on a segment as
-  a fraction.
+  a fraction. On a line or ray through two points (`line_pp`, `ray_pp`) `t` counts in steps from the first point to the
+  second.
 - Crossings: a `sequence` and 16 `point` `obj_seq` (`i` 0 to 15). `pts_gg` is for two graphs, `pts_lg` for a line and a
   graph, `pts_cg` for a circle and a graph; the graph comes last in `par`. A place without a crossing has `x` `y` 0.
   The order of `i` is not left to right. Only the points of `pts_gg` have coordinates.
@@ -1480,7 +1483,8 @@ slider:
 | `SliderNumDec`                                          | `3`                | the count of `SliderResult`, −1 for Auto                                                   |
 
 The variable is stored like every other variable of the problem. A new slider stores `1`; one that moved stores a
-decimal (`3.`), in the variable and in `SliderValue`.
+decimal (`3.`), in the variable and in `SliderValue`. A limit typed as `2π` is stored as its value with 12 digits
+(`6.28318530718`). TI reads U+2212 and `-` in these fields, but `2π` only as `2.` **[TI]**.
 
 **Picture behind a page [files].** A Graphs page keeps its picture as `gg:wdgt type="Image"` right after `gg:fig`, before
 the `Container` widget: `path`, `name`, `width` `height` (the picture's own size), `crop`, `scfactorw` `scfactorh`,
@@ -1607,15 +1611,20 @@ fields; the common tail left out):
   it; on a circle or ellipse, the angle in radians.
 - Typed value: `number` `num_` (`rstv` 0, `aani` 0, `aanb` 0, `sg` 0, `num`, `cpr` 1, `apre` 9, `tge` the typed
   text, `stat` 16). Measurement transfer: `point` `meastr_r` (ray, number), at the ray's start plus `num`·`geos`
-  along `ux` `uy`. Locus: `polyline` `locus_pt` (the driving point, then the moved point; `step` 0, `nmpt` 40,
-  `adst` 2, `ansy` 2, `stat` 1024).
+  along `ux` `uy`. On an axis it is `meastr_a` (axis, number): the point with that coordinate. On a vector it is
+  `meastr_v` (vector, number). On a circle it is `meastr_c` (circle, start point, number): the end of an arc of that
+  length, counter-clockwise from the start point.
+- Locus: `polyline` `locus_pt` (the driving point, then the moved point; `step` 0, `nmpt` 40, `adst` 2, `ansy` 2, `stat`
+  1024). The driving point can be on a triangle, an arc, a vector or an ellipse too. The locus of an object is a `locus`
+  `locus_o` (the driving point, the object, the path of the driving point; `alco` 65536, `asho` 1, `stat` 1024).
 - Free text: `text` `text_` with no `par`, `chrs` `1 1 2 0 0 0 hi` and a line break, `atta` 0. Calculate on the
   text `a*2`: the text stays; then an `expression` `r_expr` (`expr` and `relv` `a*2`, empty `prms`, `xtpe` 6,
   `stat` 73744), a `text_ref` `r_textref` (text, expression; `tid` 1), a `number` `calc` (expression, then a number
   per variable; `vars` a, `type` 0, `iobj` 1, `isgm` 1, `num` the value, `acol` 0) and its `text_` with no unit.
-- Display Digits and Geometry Angle are `Document.xml` `gg_ddig` (Float n is n + 1) and `gg_geomang` (3 Gradian).
-  A new measurement gets `apre` from Display Digits, and a changed setting sets `apre` on every number. An angle
-  is stored in the unit shown (`50` and `50 grad`).
+- Display Digits and Geometry Angle are `Document.xml` `gg_ddig` (Float n is n + 1, Fix n is n + 14) and `gg_geomang`
+  (3 Gradian). A new measurement gets `apre` from Display Digits, and a changed setting sets `apre` on every number.
+  `apre` is n for Float n and for Fix n, so only the document tells them apart (`2 cm`, `2.00 cm`). TI corrects `apre` and
+  the texts when it opens the file. An angle is stored in the unit shown (`50` and `50 grad`).
 - Redefine of a free point onto a segment made before it writes the point after the segment and renumbers the ids
   between them: a parent always comes before its child.
 - View ▸ Show Analytic Window: `ToolGrapher/vis` 1 and `mode` 0; Hide Analytic Window sets them back to 0 and 2.
@@ -1631,7 +1640,8 @@ fields; the common tail left out):
   from the second focus, clockwise. `rstv` `aani` `aanb` `sg` 0 follow `t`.
 - MathDraw names every point it makes, whatever the settings say. It writes an ellipse as `el_ffp`, a box as `rect_pp`, a
   triangle as `triangle_ppp`, and one `side_pol` for each side of the last two.
-- The first field of Actions ▸ Conditions, `Show When`, is stored in the object's `lhf` (`a>1`).
+- The first field of Actions ▸ Conditions, `Show When`, is stored in the object's `lhf` (`a>1`), also for a graph. TI works
+  it out when it opens the file, and corrects `asho` to 1 or 0.
 - An `area_e` text's `t` fits −tan(E/2) of the nearest point of the ellipse, E its eccentric angle, on the one
   sample seen **[inferred]**.
 - Also saved by TI: `vector` `vector_pp` (two points, fields as a segment), `circle` `circle_pp` (centre, a point
@@ -1642,7 +1652,7 @@ fields; the common tail left out):
   `par` the number. The reflection of a circle is a `circle` `refl_lo` and a `point` `center_c` (`par` the image).
 - TI's constructor table also names, with fields not yet seen in a saved document: `pton_side`,
   `pton_locp`, `circle_pr`, `compass_ppp`, `length_c`, `length_ca`, `length_pl`,
-  `length_pc`, `length_ppol`, `locus_o`, `meastr_v`, `meastr_c`, `meastr_a`, `meastr_pol`, `transl_ppo`,
+  `length_pc`, `length_ppol`, `meastr_pol`, `transl_ppo`,
   `rot_pppo`, and the labels `lbl_l`, `lbl_c`, `lbl_a`, `lbl_ca`, `lbl_pol` **[TI]** (static reading).
 
 ### 7.8 Data & Statistics (`TI.DataGrapher`)
@@ -2253,7 +2263,7 @@ A §8.2 document built by the probe writer before `cardIntendedData` was added (
 8. The Graphs & Geometry objects and Data & Statistics plots not yet in §7.7 and §7.8.
 9. `imgsize` in Document.xml and the BMP naming rule (does the handheld care if the name is arbitrary?).
 10. ~~Moved dividers and resized Notes images~~: answered in §6.3 and §7.1.
-11. The encoding of `PASSW` and the meaning of `BLERQ` in a Lua page (§7.5).
+11. The meaning of `BLERQ` in a Lua page (§7.5).
 12. DataQuest: the numbers of the point marks, column colours and autoscale choices, the text of a formula in
     `vst:expr`, and the time unit of a replay (§7.10).
 
