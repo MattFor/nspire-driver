@@ -65,6 +65,8 @@ and 16-bit colour), OS extension and quirks, and every crate's test suite runs a
 
 - Watches USB hotplug. On arrival: open, handshake, read info, mount, notify. On removal: unmount (lazy if
   busy), notify. Multiple calculators at once; mount directory named after the calculator, de-duplicated.
+- When another program takes the calculator, it unmounts, tries again every few seconds and opens the calculator once
+  it is free. Seen with a CX II-T CAS that a virtual machine held for 100 s by USB passthrough: no replug was needed.
 - Mount location: must show in file managers' device lists (Thunar, Nautilus, Dolphin) without root. Pick the
   mechanism by testing (e.g. `x-gvfs-show`, mount path rules of GIO's unix-mount monitor) and document it.
 - If a device is present but not accessible (no udev rule), say so in a notification and in `nspire devices`,
