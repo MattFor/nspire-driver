@@ -21,7 +21,7 @@ shell completions and man pages.
 | Debian, Ubuntu and their relatives | `sudo apt install ./nspire-driver_*_amd64.deb`                              |
 | Fedora                             | `sudo dnf install ./nspire-driver-*.x86_64.rpm`                             |
 | openSUSE                           | `sudo zypper install --allow-unsigned-rpm ./nspire-driver-*.x86_64.rpm`     |
-| Arch Linux                         | `nspire-driver`, `nspire-driver-bin` or `nspire-driver-git` from the AUR    |
+| Arch Linux                         | `makepkg -si` in `packaging/arch/nspire-driver-bin`; not in the AUR yet     |
 | Alpine Linux                       | `packaging/alpine/APKBUILD`, built with `abuild -r`                         |
 | Void Linux                         | `packaging/void/template`, built with `xbps-src` (comments in the template) |
 | NixOS and Nix                      | `nix profile install github:MattFor/nspire-driver`                          |
