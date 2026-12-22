@@ -11,8 +11,8 @@
 
 - A cancelled download stops at once, and the calculator is ready for the next request. Before, it sent the whole
   file first.
-- A copy in `~/.cache/nspire/unsaved` goes away once the calculator holds the same contents. The same failed save no
-  longer makes a second copy.
+- A copy in `~/.cache/nspire/unsaved` goes away once the calculator has taken the same contents under the same name. The
+  same failed save no longer makes a second copy.
 - `nspired wine-setup` names the download of `winusb.dll` when it finds none, as after `cargo install`.
 
 ### Fixed
@@ -21,15 +21,16 @@
   128 MiB.
 - `nspire get`, `shot` and `backup` replace a link left at their temporary file name. Before, they wrote through it. A
   file that they replace keeps its permissions.
-- File managers show a calculator folder without downloading every document in it, also with TI's software installed
-  under Wine. KDE's Dolphin still downloads them.
+- GTK file managers no longer download every document of a calculator folder that they show when TI's software is
+  installed under Wine. Others, such as KDE's Dolphin, still can.
 - An OS installation no longer ends with "disconnected" when the calculator restarts quickly after it.
 - A command that waits for the calculator gets its turn in order. Before, a busy mounted folder could push it back until
   it ended with "Busy".
-- A crafted document can no longer keep a processor busy for many seconds before it opens.
+- A document with an element of more than 100 attributes is refused. A crafted one could keep a processor busy for a
+  long time.
 - Ctrl+C on a program that reads from the mounted calculator no longer makes other programs wait 10 s for its folder.
 - TI's software under Wine no longer hangs when it closes a connection that is still busy.
-- A second TI program in the same Wine prefix is no longer told about a calculator that the first one uses.
+- Each TI program in a Wine prefix is told once that a calculator is there. Before, one program could be told twice.
 - `nix profile install github:MattFor/nspire-driver` works: the flake has a lock file and the package finds its
   build.
 
