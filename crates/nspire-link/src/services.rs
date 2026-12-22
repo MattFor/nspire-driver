@@ -34,16 +34,8 @@ pub(crate) mod file {
 pub(crate) const OK: u8 = 0x00;
 /// Status `11`: no more directory entries.
 pub(crate) const NO_MORE_ENTRIES: u8 = 0x11;
-/// The receiver has no room.
-pub(crate) const STORAGE_FULL: u8 = 0x01;
 /// The host stops a download.
 pub(crate) const CANCELLED: u8 = 0x0D;
-/// A message that does not fit the exchange.
-pub(crate) const PROTOCOL_ERROR: u8 = 0x0F;
-/// The name does not end in .tns.
-pub(crate) const BAD_EXTENSION: u8 = 0x15;
-/// A name with characters that the receiver refuses.
-pub(crate) const FORBIDDEN_NAME: u8 = 0x16;
 
 /// The code of an `FF xx` status packet.
 pub(crate) fn status(data: &[u8]) -> Option<u8> {

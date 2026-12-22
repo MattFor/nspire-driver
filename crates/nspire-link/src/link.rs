@@ -93,7 +93,7 @@ fn timeout() -> Error {
 	Error::Transport(TransportError::Timeout)
 }
 
-pub(crate) fn is_timeout(e: &Error) -> bool {
+fn is_timeout(e: &Error) -> bool {
 	matches!(e, Error::Transport(TransportError::Timeout))
 }
 
@@ -125,8 +125,6 @@ pub(crate) struct Link<T> {
 	n_addr: bool,
 	n_ctrl: bool,
 	need_assign: bool,
-	/// Whether packets to the host's file service are kept for [`Link::recv_host_file`].
-	host_files: bool,
 	cancel: Option<Cancel>,
 	/// How long the calculator has sent nothing since the last packet we sent (not counting resends).
 	quiet: Duration,
@@ -154,7 +152,6 @@ impl<T: Transport> Link<T> {
 			n_addr: false,
 			n_ctrl: false,
 			need_assign: false,
-			host_files: false,
 			cancel: None,
 			quiet: Duration::ZERO,
 		}
@@ -169,14 +166,6 @@ impl<T: Transport> Link<T> {
 	/// The caller's check asks to stop.
 	pub fn stop_requested(&self) -> bool {
 		self.cancel.as_ref().is_some_and(|c| c(self.quiet))
-	}
-
-	/// Run the host's file service, or drop and refuse what the calculator sends to it (the default).
-	pub fn set_host_files(&mut self, on: bool) {
-		self.host_files = on;
-		if !on {
-			self.inbox.retain(|p| p.dst_sid != sid::FILE);
-		}
 	}
 
 	pub fn family(&self) -> Family {
@@ -345,23 +334,6 @@ impl<T: Transport> Link<T> {
 			.iter()
 			.position(|p| p.src_addr == addr::CALC && p.src_sid == src_sid && p.dst_sid == client)?;
 		self.inbox.remove(i)
-	}
-
-	/// Next packet to the host's file service, from the session `from` when given; `None` when none came in time.
-	/// Silence does not break the link.
-	pub fn recv_host_file(&mut self, from: Option<Peer>, timeout: Duration) -> Result<Option<Packet>> {
-		let deadline = deadline(timeout);
-		loop {
-			let wanted = |p: &Packet| p.dst_sid == sid::FILE && from.is_none_or(|f| f == Peer::of(p));
-			if let Some(i) = self.inbox.iter().position(wanted) {
-				return Ok(self.inbox.remove(i));
-			}
-			match self.pump(deadline) {
-				Err(e) if is_timeout(&e) => return Ok(None),
-				r => r?,
-			};
-			self.check_restart()?;
-		}
 	}
 
 	/// Drop queued packets for a closed client.
@@ -725,9 +697,7 @@ impl<T: Transport> Link<T> {
 			self.write(&reply)?;
 			return Ok(Event::Other);
 		}
-		let (reply, deliver) = if self.host_files && p.dst_sid == sid::FILE {
-			(classic_reply(&p, sid::ACK, Peer::of(&p).client), true)
-		} else if p.src_sid == sid::DISCONNECT {
+		let (reply, deliver) = if p.src_sid == sid::DISCONNECT {
 			// The calculator closes one of its sessions: ACK to the client ID it names (§4.6).
 			(classic_reply(&p, sid::ACK, be16(&p.data).unwrap_or(p.src_sid)), false)
 		} else if p.dst_sid == sid::DISCONNECT {
@@ -749,10 +719,9 @@ impl<T: Transport> Link<T> {
 		Ok(Event::Other)
 	}
 
-	/// Queue a packet for a client or the host's file service; drop it if it addresses another host service.
+	/// Queue a packet for a client, or drop it if it addresses a host service.
 	fn route(&mut self, p: Packet) {
-		let served = p.dst_sid >= sid::FIRST_CLIENT || (self.host_files && p.dst_sid == sid::FILE);
-		if p.dst_addr != addr::HOST || !served {
+		if p.dst_addr != addr::HOST || p.dst_sid < sid::FIRST_CLIENT {
 			debug!(
 				"unsolicited packet {:04x}:{:04x} -> {:04x}:{:04x} {} dropped",
 				p.src_addr,
@@ -768,28 +737,6 @@ impl<T: Transport> Link<T> {
 			self.inbox.pop_front();
 		}
 		self.inbox.push_back(p);
-	}
-}
-
-/// The calculator's end of a session it opened to a host service. Over NNSE its address is C801, not 6401 (§12.10).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Peer {
-	pub addr: u16,
-	pub client: u16,
-}
-
-impl Peer {
-	/// The session `p` belongs to; a disconnect names it in its data.
-	pub fn of(p: &Packet) -> Peer {
-		let client = if p.src_sid == sid::DISCONNECT {
-			be16(&p.data).unwrap_or(p.src_sid)
-		} else {
-			p.src_sid
-		};
-		Peer {
-			addr: p.src_addr,
-			client,
-		}
 	}
 }
 

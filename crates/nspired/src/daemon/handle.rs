@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use log::{debug, info, warn};
 use nspire_link::{
-	Calculator, Cancel, Device, DeviceInfo, DirEntry, Error, Family, Key, Options, Progress, ReceivedFile, Result,
-	Screenshot, Transport, TransportError,
+	Calculator, Cancel, Device, DeviceInfo, DirEntry, Error, Family, Key, Options, Progress, Result, Screenshot,
+	Transport, TransportError,
 };
 use nspire_wine::proto::Interface;
 
@@ -354,27 +354,6 @@ impl DeviceHandle {
 				self.label
 			))),
 			Slot::Closed => Err(Error::Transport(TransportError::Disconnected)),
-		}
-	}
-
-	/// Whether the handle was closed for good.
-	pub fn is_closed(&self) -> bool {
-		self.closed.load(Ordering::SeqCst)
-	}
-
-	/// The document that the handheld sends, if it starts one within `wait`; `None` also while a request or the Wine
-	/// bridge has the link. No client asked for this, so it never counts as an interrupted request.
-	pub fn receive(&self, wait: Duration) -> Result<Option<ReceivedFile>> {
-		let Ok(_turn) = self.turn("receive a document", Some(Duration::ZERO)) else {
-			return Ok(None);
-		};
-		match &mut *lock(&self.slot) {
-			Slot::Ready(dev) if !self.is_closed() => {
-				// A device opened again after a lease starts with the service off.
-				dev.accept_files(true);
-				dev.receive_file(wait)
-			}
-			_ => Ok(None),
 		}
 	}
 

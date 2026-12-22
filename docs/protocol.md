@@ -1154,8 +1154,20 @@ on the home screen, OS 6.4.0.74, both configurations not yet compared):
 
 ### 12.12 Documents that the handheld sends
 
-[TI] Not yet seen on a handheld. TI's host file service takes the commands of §12.1 in a session that the other
-side opens to 0x4060:
+On the handheld: My Documents, select a document, menu, 6 Send. The item is offered with only a computer attached, and
+the dialog "Sending Documents" names the document, its folder ("From") and an empty "To". The handheld then opens a
+session from `C801`, as in §12.10, and asks first for the attributes (§12.3) of the folder that holds the document,
+without a leading slash:
+
+```
+IN  C801:8076 -> 6400:4060  20 01 "Folder" 00
+```
+
+Without an answer it closed the session after 65 s (`80 76` from `C801:40DE`) and showed "Transfer failed. Check the
+connection and try again." One Esc closed that, and the link went on working. Seen on a CX II-T CAS with OS 6.4.
+[HW 2026-12-22] Not seen: what it sends after the answer, and whether it asks this for a document in the root folder.
+
+TI's host file service takes the commands of §12.1 in such a session: [TI]
 
 - `02` (PROCESS_QUEUE) and `06` (EMPTY_QUEUE) go to the application; no answer.
 - `03` is the PutFile of §12.4 with the roles swapped:
@@ -1171,12 +1183,7 @@ The application may refuse the path before the `04`; without a classroom session
 error the host reads what is on its way, sends `FF xx` and waits for a two-byte `FF xx`. Paths are shorter than 244
 bytes.
 
-Two points are guesses: which menu of the handheld starts such a transfer to a computer, and that over NNSE its
-session comes from `C801` and takes answers at that address, as in §12.10.
-
-`nspire-link` serves this only after `Device::accept_files(true)`. It keeps the file name, not the folder. It refuses
-names that are not plain `.tns` names (`FF 16`, `FF 15`) and more than 128 MiB (`FF 01`). It waits 10 s, not 62 s, for
-a chunk, then sends `FF 0D`. By default `03` stays unanswered over NNSE and gets the classic NACK.
+`nspire-link` does not serve this: a request gets no answer over NNSE, and a NACK in classic mode.
 
 ## 13. OS installation 0x4080
 

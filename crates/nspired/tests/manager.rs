@@ -43,31 +43,6 @@ fn arrival_opens_mounts_and_notifies() {
 }
 
 #[test]
-fn a_document_that_the_handheld_sends_is_saved() {
-	let h = Harness::start_with(|c| c.receive_dir = Some(c.runtime_dir.join("received")));
-	let dir = h.dir.path().join("received");
-	let (sim, id) = h.attach(Model::NspireCx2TCas);
-	let port = h.ready(id).port;
-	for (data, saved) in [(&b"one"[..], "notes.tns"), (b"two", "notes (2).tns")] {
-		sim.send_to_host("/School/notes.tns", data, None);
-		let n = h.notes.wait_for("sent notes.tns");
-		assert_eq!((n.open.as_deref(), n.urgency), (Some(dir.as_path()), Urgency::Normal));
-		assert!(n.body.ends_with(saved), "{}", n.body);
-		assert_eq!(fs::read(dir.join(saved)).unwrap(), data);
-		h.notes.0.lock().unwrap().clear();
-	}
-	// The service does not get in the way of requests, and the mount stays.
-	let mut c = nspired::Client::open(&h.socket(), &Selector::from(port.as_str())).unwrap();
-	c.list_dir("/").unwrap();
-	// A folder that cannot be made: the user is told that the document is not here.
-	fs::remove_dir_all(&dir).unwrap();
-	fs::write(&dir, b"a file").unwrap();
-	sim.send_to_host("/notes.tns", b"three", None);
-	let n = h.notes.wait_for("is not saved");
-	assert_eq!(n.urgency, Urgency::Critical);
-}
-
-#[test]
 fn removal_unmounts_removes_the_folder_and_notifies() {
 	let h = Harness::start();
 	let (_sim, id) = h.attach(Model::NspireCx2);

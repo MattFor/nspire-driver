@@ -36,7 +36,7 @@ pub struct Notification {
 	pub urgency: Urgency,
 	/// Offer an "Open" action that opens this folder in the file manager.
 	pub open: Option<PathBuf>,
-	/// freedesktop category: `device.added`, `device.removed`, `device.error`, `transfer.complete` or `transfer.error`.
+	/// freedesktop category: `device.added`, `device.removed` or `device.error`.
 	pub category: &'static str,
 }
 

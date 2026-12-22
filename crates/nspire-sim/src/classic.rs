@@ -184,7 +184,7 @@ impl Device {
 		if p.src_sid != SID_DISCONNECT && self.dead_clients.contains(&p.src_sid) {
 			return;
 		}
-		if !device_service_exists(p.dst_sid) && !self.answers_host_put(&p) {
+		if !device_service_exists(p.dst_sid) {
 			self.classic_ack(&p, SID_NACK);
 			return;
 		}

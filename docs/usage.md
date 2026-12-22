@@ -9,7 +9,7 @@ Every `nspire` command, option, exit status and the JSON output are in the
 serves it to other programs on `$XDG_RUNTIME_DIR/nspired/nspired.sock`. When the daemon is not running, `nspire`
 opens the calculator directly. The calculator stores only `.tns` documents, and it moves whole files, so opening a
 document from the mount downloads all of it. Where calculators are mounted (and why Dolphin shows a plain folder),
-`--mount-dir`, the experimental `--receive`, notifications and the socket protocol are in the
+`--mount-dir`, notifications and the socket protocol are in the
 [daemon README](../crates/nspired/README.md).
 
 ## Key presses

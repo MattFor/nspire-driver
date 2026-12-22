@@ -33,7 +33,6 @@ The TI-Nspire daemon of nspire-driver, and the client library every other progra
 
 ```text
 nspired [--mount-dir DIR] [--wine-bridge]      run in the foreground, log to stderr (RUST_LOG=debug for more)
-nspired --receive DIR                          experimental: save documents that a handheld sends in DIR
 nspired wine-setup PREFIX [--undo] [--dll FILE] [--wine PROGRAM]
 nspired --version | --help
 ```

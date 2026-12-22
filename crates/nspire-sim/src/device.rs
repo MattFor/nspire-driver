@@ -14,7 +14,7 @@ use crate::fs::Fs;
 use crate::nnse::NnseLink;
 use crate::profile::Profile;
 use crate::screen::Screen;
-use crate::services::{HostPut, Session};
+use crate::services::Session;
 
 /// One bulk transfer seen on the simulated pipe.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,7 +188,6 @@ pub(crate) struct Device {
 	pub(crate) nnse_seq: u16,
 	pub(crate) nav_addr: u16,
 	pub(crate) sessions: HashMap<(u16, u16), Session>,
-	pub(crate) host_put: Option<HostPut>,
 	pub(crate) dead_clients: HashSet<u16>,
 	pub(crate) device_client: u16,
 	pub(crate) fs: Fs,
@@ -263,7 +262,6 @@ impl Device {
 			link,
 			nav_addr: 0x6401,
 			sessions: HashMap::new(),
-			host_put: None,
 			dead_clients: HashSet::new(),
 			fs: Fs::new(),
 			screen,
@@ -469,7 +467,6 @@ impl Device {
 		self.out.clear();
 		self.awaiting = None;
 		self.sessions.clear();
-		self.host_put = None;
 		self.dead_clients.clear();
 		self.nav_addr = 0x6401;
 		self.timers.retain(|t| {
@@ -1036,17 +1033,6 @@ impl SimCalculator {
 	/// case the handheld kept; the handheld itself matches names case-insensitively (§12.9).
 	pub fn file(&self, path: &str) -> Option<Vec<u8>> {
 		self.lock().fs.read_exact(path).ok().map(<[u8]>::to_vec)
-	}
-
-	/// Send `data` to the host's file service under the name `path`, as a handheld sends a document to another
-	/// one: a PutFile the other way round (§12.12). `stop_after` ends it with a disconnect after that many chunks.
-	pub fn send_to_host(&self, path: &str, data: &[u8], stop_after: Option<usize>) {
-		self.lock().put_to_host(path, data.to_vec(), stop_after);
-	}
-
-	/// The host's final status for the last [`send_to_host`](Self::send_to_host): `None` until it came.
-	pub fn host_status(&self) -> Option<u8> {
-		self.lock().host_put.as_ref().and_then(|p| p.status)
 	}
 
 	/// Replace the framebuffer (defaults to [`Screen::test_pattern`] in the profile's format).

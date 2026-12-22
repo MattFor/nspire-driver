@@ -2,11 +2,6 @@
 
 ## [Unreleased]
 
-### Added
-
-- `nspired --receive DIR` saves the documents that a handheld sends to the computer in DIR. An existing file is never
-  replaced. Experimental: not yet confirmed on a handheld.
-
 ### Changed
 
 - A cancelled download stops at once, and the calculator is ready for the next request. Before, it sent the whole

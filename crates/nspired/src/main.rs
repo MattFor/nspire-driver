@@ -11,7 +11,7 @@ use log::{error, info};
 use nspired::daemon::{self, Bus, Config, Daemon, DesktopNotifier, FuseMounter, Mounter, Notifier, UsbBus};
 
 const USAGE: &str = "\
-Usage: nspired [--mount-dir DIR] [--wine-bridge] [--receive DIR]
+Usage: nspired [--mount-dir DIR] [--wine-bridge]
        nspired wine-setup PREFIX [--undo] [--dll FILE] [--wine PROGRAM]
        nspired --version | --help
 
@@ -22,7 +22,6 @@ $XDG_RUNTIME_DIR/nspired/nspired.sock.
 
   --mount-dir DIR   mount calculators below DIR
   --wine-bridge     let TI's software under Wine use a calculator (on by default once wine-setup ran)
-  --receive DIR     experimental: save documents that a handheld sends to this computer in DIR
 
 wine-setup installs the bridge (winusb.dll, registry entries, dosdevices link) into a Wine prefix that
 has TI-Nspire software; --undo removes it again. --dll names the bridge DLL (default: the installed
@@ -93,14 +92,12 @@ fn read_prefixes(file: &Path) -> Vec<String> {
 
 fn run(args: &[OsString]) -> Result<(), Failure> {
 	let mut mount_dir = None;
-	let mut receive_dir = None;
 	let mut wine_bridge = prefixes_file().is_some_and(|f| !read_prefixes(&f).is_empty());
 	let mut it = args.iter();
 	while let Some(a) = it.next() {
 		match a.to_str() {
 			Some("--mount-dir") => mount_dir = Some(value(&mut it, "--mount-dir")?),
 			Some("--wine-bridge") => wine_bridge = true,
-			Some("--receive") => receive_dir = Some(value(&mut it, "--receive")?),
 			_ => return Err(Failure::Usage(format!("unknown argument {}", a.to_string_lossy()))),
 		}
 	}
@@ -119,7 +116,6 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 		None => (config.mount_dir, config.mount_fallback) = (default_dir, fallback),
 	}
 	config.wine_bridge = wine_bridge;
-	config.receive_dir = receive_dir;
 	info!("nspired {} starting", env!("CARGO_PKG_VERSION"));
 	let signals = signal_hook::iterator::Signals::new([
 		signal_hook::consts::SIGTERM,
