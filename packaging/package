@@ -53,6 +53,8 @@ for kind; do
             (cd "$root" && find . ! -type d | sed 's|^\.||' | sort) >"$work/files"
             # rpmbuild compresses man pages after the list is made.
             sed -i -e 's|^/etc/.*|%config(noreplace) &|' -e 's|^/usr/share/man/.*|&*|' "$work/files"
+            # Our own folders go away with the package; the others belong to the system.
+            (cd "$root" && find ./usr/share/nspire-driver -type d | sed 's|^\.|%dir |') >>"$work/files"
             cat >"$work/nspire-driver.spec" <<SPEC
 Name: nspire-driver
 Version: $version
