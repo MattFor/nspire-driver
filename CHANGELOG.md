@@ -26,6 +26,7 @@
 - Ctrl+C on a program that reads from the mounted calculator no longer makes other programs wait 10 s for its folder.
 - TI's software under Wine no longer hangs when it closes a connection that is still busy.
 - Each TI program in a Wine prefix is told once that a calculator is there. Before, one program could be told twice.
+- Removing the .rpm package also removes its own folders.
 - `nix profile install github:MattFor/nspire-driver` works: the flake has a lock file and the package finds its
   build.
 

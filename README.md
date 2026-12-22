@@ -6,7 +6,7 @@
 
 Plug-and-play Linux support for TI-Nspire calculators: automount as a drive, CLI, screenshots, OS updates and a Wine bridge for TI's software.
 
-![Two terminals against a simulated TI-Nspire CX II CAS: nspire devices, mkdir, put (Python programs and Notes) and tree, then cat previewing a Python document, info and backup](docs/images/cli-session.png)
+![A simulated TI-Nspire CX II CAS: programs and notes sent with nspire put, its folder in the file manager, a preview of a Python document, and the device information with a backup](docs/images/showcase.png)
 
 ## Features
 
@@ -21,8 +21,8 @@ TI-Nspire is a trademark of Texas Instruments. This project is not affiliated wi
 
 ### What does not work yet
 
-- Only the CX II-T CAS has been tested on hardware. The other models, and the waits and stops for a slow
-  calculator, have run against the simulator only.
+- Only the CX II-T CAS has been tested on hardware. The other models, and the waits for a slow calculator, have run
+  against the simulator only.
 - TI's software under Wine connects and shows the calculator, but transfers through its window are untested; one
   calculator only.
 - KDE's Dolphin shows the calculator as a plain folder, not under Devices.
