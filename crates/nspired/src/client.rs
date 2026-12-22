@@ -36,8 +36,20 @@ fn conn_err(e: io::Error) -> Error {
 	}
 }
 
-fn cancelled() -> Error {
-	Error::Transport(TransportError::Io("cancelled while waiting for the calculator".into()))
+/// Silence after which an upload may be stopped, as in `nspire-link`: until then the daemon finishes the file, and
+/// a stop here would report a cancelled upload of a document that still arrives. Counts from the request on: the
+/// daemon may already have begun when nothing has been heard of it.
+const UPLOAD_SILENCE: Duration = Duration::from_secs(2);
+/// The same once every byte is out: `nspire-link` may then also need about 3 s to close the transfer dialog.
+const UPLOAD_END_SILENCE: Duration = Duration::from_secs(5);
+
+fn cancelled(uploading: bool) -> Error {
+	let why = if uploading {
+		"cancelled during the upload: the calculator did not confirm the document, look at it there"
+	} else {
+		"cancelled while waiting for the calculator"
+	};
+	Error::Transport(TransportError::Io(why.into()))
 }
 
 /// A connection to the daemon, pinned to one calculator. Implements [`Calculator`]; requests are serialised with
@@ -140,8 +152,9 @@ impl Client {
 	}
 
 	/// The next frame. With a cancel check, waits for its first byte in slices of [`CANCEL_POLL`]; a stop closes
-	/// the connection, which makes the daemon end the request at once (the next request reconnects).
-	fn read(&mut self) -> Result<Frame> {
+	/// the connection, which makes the daemon end the request at once (the next request reconnects). `upload`:
+	/// the silence before which the check cannot stop an upload.
+	fn read(&mut self, upload: Option<Duration>) -> Result<Frame> {
 		let s = &self.stream;
 		let mut quiet = Duration::ZERO;
 		loop {
@@ -158,9 +171,9 @@ impl Client {
 				}
 				Err(e) if timed_out(&e) && self.cancel.is_some() && quiet + first < self.timeout => {
 					quiet += first;
-					if self.cancel.as_ref().is_some_and(|c| c(quiet)) {
+					if upload.is_none_or(|hold| quiet >= hold) && self.cancel.as_ref().is_some_and(|c| c(quiet)) {
 						let _ = s.shutdown(std::net::Shutdown::Both);
-						return Err(cancelled());
+						return Err(cancelled(upload.is_some()));
 					}
 				}
 				Err(e) => return Err(conn_err(e)),
@@ -184,27 +197,29 @@ impl Client {
 			args.insert("device".into(), json!(d));
 		}
 		if self.cancel.as_ref().is_some_and(|c| c(Duration::ZERO)) {
-			return Err(cancelled());
+			return Err(cancelled(false));
 		}
 		self.revive().map_err(conn_err)?;
 		proto::write_frame(&mut self.stream, &args, payload).map_err(conn_err)?;
+		let mut upload = (op == Op::WriteFile).then_some(UPLOAD_SILENCE);
 		loop {
-			let mut f = self.read()?;
+			let mut f = self.read(upload)?;
 			if f.json.get("id").and_then(Value::as_u64) != Some(id) {
 				debug!("ignoring a frame for another request: {:?}", f.json.get("id"));
 				continue;
 			}
 			if let Some(p) = f.json.get("progress") {
 				let field = |k: &str| p.get(k).and_then(Value::as_u64).unwrap_or(0);
-				progress(Progress {
-					done: field("done"),
-					total: field("total"),
-				});
+				let (done, total) = (field("done"), field("total"));
+				progress(Progress { done, total });
+				if done == total {
+					upload = upload.map(|_| UPLOAD_END_SILENCE);
+				}
 				// Progress keeps `read` from timing out, so a download asks here. The daemon sees the closed
 				// connection and stops the download at its next chunk.
 				if op == Op::ReadFile && self.cancel.as_ref().is_some_and(|c| c(Duration::ZERO)) {
 					let _ = self.stream.shutdown(std::net::Shutdown::Both);
-					return Err(cancelled());
+					return Err(cancelled(false));
 				}
 			} else if let Some(ok) = f.json.remove("ok") {
 				return Ok((ok, f.payload));

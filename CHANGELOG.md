@@ -13,6 +13,10 @@
   file first.
 - A copy in `~/.cache/nspire/unsaved` goes away once the calculator has taken the same contents under the same name. The
   same failed save no longer makes a second copy.
+- A cancelled upload finishes the document that it is sending. Before, a cancel during a pause cut it off, and what the
+  calculator then kept of the old document is not known.
+- Unsaved copies go to `~/.cache/nspire/unsaved/ID`, named by the calculator's ID and no longer by the USB port. Copies
+  in the older folders stay there.
 - `nspired wine-setup` names the download of `winusb.dll` when it finds none, as after `cargo install`.
 
 ### Fixed
@@ -23,6 +27,9 @@
   file that they replace keeps its permissions.
 - GTK file managers no longer download every document of a calculator folder that they show when TI's software is
   installed under Wine. Others, such as KDE's Dolphin, still can.
+- An upload no longer fails when the calculator takes more than 2 s to store the document.
+- A second calculator at the same USB port no longer deletes the unsaved copies of the first. A copy from an earlier
+  connection is no longer overwritten by a newer version of the document.
 - An OS installation no longer ends with "disconnected" when the calculator restarts quickly after it.
 - A command that waits for the calculator gets its turn in order. Before, a busy mounted folder could push it back until
   it ended with "Busy".

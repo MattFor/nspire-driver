@@ -70,10 +70,11 @@ pub trait Calculator: Send {
 	/// Let later requests stop early: a request whose `cancel` check returns `true` ends within about
 	/// [`CANCEL_POLL`] with a [`crate::TransportError::Io`] error, and the link is reset before the next one, so
 	/// no late answer reaches it. [`Calculator::install_os`] never stops this way: a handheld that takes an
-	/// image is never cut off. Nor do [`crate::Device`]'s end of an upload, from its last chunk to its final
-	/// status, and its dismissal of a transfer dialog after a successful transfer (at most about 3 s): only 2 s
-	/// of silence end them, because a stop there would leave the dialog open for the next keys. `None` removes
-	/// the check. The default ignores it.
+	/// image is never cut off. [`Calculator::write_file`] finishes a file that it has begun to send and returns
+	/// `Ok`; a stop ends it only when the calculator has also been silent for 2 s, and the error then says to look
+	/// at the document (but see [`crate::Device::set_stop_uploads`]). [`crate::Device`]'s dismissal of a transfer
+	/// dialog after a successful transfer (at most about 3 s) also ends on 2 s of silence only: a stop there would
+	/// leave the dialog open for the next keys. `None` removes the check. The default ignores it.
 	fn set_cancel(&mut self, cancel: Option<Cancel>) {
 		let _ = cancel;
 	}

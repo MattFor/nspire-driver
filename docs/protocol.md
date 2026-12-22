@@ -229,7 +229,7 @@ next request instead, and a late reply dies with the reset. A link that dies wit
 reported after the reply wait (62 s, 152 s while a GetFile waits for its first data), or after 60 s of resends
 when the request itself gets no ACK. A caller may stop a wait sooner (`Calculator::set_cancel`, checked every
 250 ms); the link is then reset the same way. A download also stops between two chunks, without a reset (§12.5).
-An OS installation is never stopped. [inferred]
+An upload that has begun is finished first (§12.4). An OS installation is never stopped. [inferred]
 
 ### 2.8 Sleep, unplug, reconnect
 
@@ -1037,6 +1037,23 @@ IN  FF 00                    stored, or FF 09 (parent folder missing)
 - A missing parent folder is detected only **after** the data (`04` first, `FF 09` at the end), and then the
   file service stops answering that client session for good. Recover by disconnecting and using a new client
   ID (that worked); better, check the parent with Attributes first. [HW]
+
+TI's software stops an upload between two chunks: it sends no more `05` packets and no status. The Content Explorer then
+ends the session at once with a disconnect (`40DE`); no disconnect was found in the Transfer Tool. TI's own receiver writes to a temporary file, deletes it when the data ends early,
+and replaces the old file only after the last chunk. It waits up to 62 s for each chunk. [TI] The handheld doing the same
+is a guess: nobody has stopped an upload to one. [inferred]
+
+So `nspire-link` finishes an upload that its caller stops, and only 2 s of silence end it early.
+`Device::set_stop_uploads` switches TI's way on, tried on the simulator only. It then asks for the document's attributes,
+and its error says when an incomplete document is there or the old one is gone. A test on a handheld must show the
+following, with copies of all documents on the computer and a person beside it who can press reset. Use a new document
+first, then one that replaces a document of another size, each stopped at half of 1 MB:
+
+1. The listing right after the stop, and again after 70 s: no partial document, and the old one with its size and date.
+2. The old document reads back with the same bytes, and opens on the handheld.
+3. The free storage is as before.
+4. Whether the handheld shows a dialog.
+5. The next listing and the next upload work, without a reset and without a wait.
 
 ### 12.5 Receive a file (GetFile)
 

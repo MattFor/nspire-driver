@@ -309,6 +309,66 @@ fn a_cancelled_download_returns_at_its_next_progress() {
 	assert!(from_calc < 2 * SIZE, "{from_calc} bytes came from the calculator");
 }
 
+/// A cancelled upload is finished, and reported so, also when the calculator pauses in it. Only a calculator that
+/// stays silent ends the call, with a word on the document.
+#[test]
+fn a_cancelled_upload_is_finished() {
+	use std::sync::Arc;
+	use std::sync::atomic::{AtomicBool, Ordering};
+	const SIZE: usize = 200_000;
+	let h = Harness::start();
+	let (sim, id) = h.attach(Model::NspireCx2TCas);
+	h.ready(id);
+	sim.add_file("/b.tns", b"old").unwrap();
+	let mut c = client(&h);
+	let upload = |c: &mut Client, pause: Duration| {
+		let stop = Arc::new(AtomicBool::new(false));
+		let check = Arc::clone(&stop);
+		c.set_cancel(Some(Arc::new(move |_| check.load(Ordering::Relaxed))));
+		let r = c.write_file("/b.tns", &vec![7; SIZE], &mut |_| {
+			if !stop.swap(true, Ordering::Relaxed) {
+				sim.hold();
+				let sim = sim.clone();
+				thread::spawn(move || {
+					thread::sleep(pause);
+					sim.release();
+				});
+			}
+		});
+		c.set_cancel(None);
+		r
+	};
+	upload(&mut c, Duration::from_millis(900)).unwrap();
+	assert_eq!(sim.file("/b.tns").unwrap(), vec![7; SIZE]);
+	// Slow to store it and then to close its dialog: no news for longer than a pause may last.
+	sim.set_real_time(true);
+	sim.set_put_latency(Duration::from_millis(1800));
+	upload(&mut c, Duration::from_millis(100)).unwrap();
+	sim.set_real_time(false);
+	sim.set_put_latency(Duration::ZERO);
+
+	let e = upload(&mut c, Duration::from_secs(4)).unwrap_err();
+	assert!(e.to_string().contains("did not confirm the document"), "{e}");
+
+	// Cancelled before the daemon says that it has begun: the document arrives, so the call must not deny it.
+	let mut c = client(&h);
+	c.stat("/b.tns").unwrap();
+	let asked = std::sync::atomic::AtomicU32::new(0);
+	// The first question comes before the request is sent.
+	c.set_cancel(Some(Arc::new(move |_| asked.fetch_add(1, Ordering::Relaxed) > 0)));
+	sim.hold();
+	let release = {
+		let sim = sim.clone();
+		thread::spawn(move || {
+			thread::sleep(Duration::from_millis(900));
+			sim.release();
+		})
+	};
+	c.write_file("/c.tns", b"new", &mut |_| {}).unwrap();
+	release.join().unwrap();
+	assert_eq!(sim.file("/c.tns").unwrap(), b"new");
+}
+
 #[test]
 fn keys_from_two_clients_are_paced_together() {
 	let h = Harness::start();

@@ -590,6 +590,144 @@ fn a_stop_during_an_upload_lets_it_finish() {
 	assert!(dev.list_dir("/").is_err(), "the caller's check holds again");
 }
 
+/// A pause in the middle of an upload does not let a stop cut it off, whether the document is new or replaces one:
+/// no handheld has shown what is left of either.
+#[test]
+fn a_stop_at_a_pause_in_an_upload_lets_it_finish() {
+	for p in both() {
+		for old in [None, Some(b"old")] {
+			let (sim, mut dev) = connect(p.clone());
+			if let Some(old) = old {
+				sim.add_file("/b.tns", old).unwrap();
+			}
+			let stop = Arc::new(AtomicBool::new(false));
+			let check = Arc::clone(&stop);
+			dev.set_cancel(Some(Arc::new(move |_| check.load(Ordering::Relaxed))));
+			dev.write_file("/b.tns", &data(20_000), &mut |p| {
+				if p.done > 5000 && !stop.swap(true, Ordering::Relaxed) {
+					sim.inject(Fault::DelayAcks {
+						delay: Duration::from_secs(1),
+						count: 1,
+					});
+				}
+			})
+			.unwrap();
+			assert_eq!(sim.file("/b.tns"), Some(data(20_000)), "{:?} {old:?}", p.family());
+			assert_eq!(sim.node_resets(), 0);
+			assert!(dev.list_dir("/").is_err(), "the caller's check holds again");
+		}
+	}
+}
+
+/// A calculator that takes long to store a document is waited for, also by a caller with a check that never stops.
+#[test]
+fn a_check_that_does_not_stop_leaves_a_slow_upload_alone() {
+	let (sim, mut dev) = connect(Model::NspireCx2TCas.profile());
+	sim.set_put_latency(Duration::from_secs(20));
+	dev.set_cancel(Some(Arc::new(|_| false)));
+	dev.write_file("/b.tns", &data(4000), &mut |_| {}).unwrap();
+	assert_eq!(sim.file("/b.tns"), Some(data(4000)));
+}
+
+/// Upload `/b.tns` with [`Device::set_stop_uploads`] and stop once `at` bytes are out; `then` runs at that moment.
+/// Returns the error's text.
+fn stop_upload(dev: &mut Device<SimCalculator>, at: u64, then: &dyn Fn()) -> String {
+	let stop = Arc::new(AtomicBool::new(false));
+	let s = Arc::clone(&stop);
+	dev.set_stop_uploads(true);
+	dev.set_cancel(Some(Arc::new(move |_| s.load(Ordering::Relaxed))));
+	let e = dev
+		.write_file("/b.tns", &data(100_000), &mut |p| {
+			assert!(!stop.load(Ordering::Relaxed), "a chunk after the stop");
+			if p.done >= at {
+				stop.store(true, Ordering::Relaxed);
+				then();
+			}
+		})
+		.expect_err("stopped");
+	dev.set_cancel(None);
+	match e {
+		Error::Transport(TransportError::Io(m)) => m,
+		e => panic!("{e}"),
+	}
+}
+
+/// An upload that may stop sends no more chunks and no status, only the session's end, as TI's software does. The
+/// simulator then has no new document and still the old one, and the link goes on without a reset.
+#[test]
+fn a_stopped_upload_ends_its_session_and_nothing_else() {
+	const HAS: fn(&[u8], [u8; 2]) -> bool = |d, two| d.windows(2).any(|w| w == two);
+	for p in both() {
+		for old in [None, Some(b"old".to_vec())] {
+			// Before the first chunk, in the middle, and with two chunks to come (the last one is always sent).
+			for at in [0, 50_000, 100_000 - 2 * p.chunk_size() as u64] {
+				let sim = SimCalculator::new(p.clone());
+				let options = Options {
+					dismiss_dialogs: true,
+					..opts()
+				};
+				let mut dev = Device::connect_with(sim.clone(), options).expect("handshake");
+				if let Some(old) = &old {
+					sim.add_file("/b.tns", old).unwrap();
+				}
+				let e = stop_upload(&mut dev, at, &|| sim.clear_frames());
+				assert_eq!(e, "cancelled while waiting for the calculator");
+				let out: Vec<Vec<u8>> = sim
+					.frames()
+					.into_iter()
+					.filter(|f| f.direction == Direction::Out)
+					.map(|f| f.data)
+					.collect();
+				let end = out.iter().position(|d| HAS(d, [0x40, 0xDE])).expect("a disconnect");
+				assert!(
+					out[..=end].iter().all(|d| d.len() < 64 && !HAS(d, [0xFF, 0x0D])),
+					"{:02x?}",
+					&out[..=end]
+				);
+				assert_eq!(sim.file("/b.tns"), old);
+				assert_eq!((sim.dialog(), sim.reboot_count(), sim.node_resets()), (None, 0, 0));
+				dev.write_file("/b.tns", &data(5000), &mut |_| {}).unwrap();
+				assert_eq!(sim.file("/b.tns"), Some(data(5000)));
+				assert_eq!((sim.dialog(), sim.reboot_count(), sim.node_resets()), (None, 0, 0));
+			}
+		}
+	}
+}
+
+/// A calculator that keeps the partial file, or has given up the old one, is found out: the error says so.
+#[test]
+fn a_stopped_upload_says_what_it_left() {
+	for p in both() {
+		let (sim, mut dev) = connect(p);
+		let e = stop_upload(&mut dev, 50_000, &|| {
+			sim.add_file("/b.tns", &data(50_000)).unwrap();
+		});
+		assert!(e.contains("an incomplete /b.tns is on the calculator"), "{e}");
+		// It is there now, so the next one replaces it.
+		let e = stop_upload(&mut dev, 50_000, &|| {
+			sim.add_file("/b.tns", &data(40_000)).unwrap();
+		});
+		assert!(e.contains("no longer has the old /b.tns"), "{e}");
+		let e = stop_upload(&mut dev, 50_000, &|| {
+			sim.with_fs(|fs| *fs = nspire_sim::Fs::new());
+		});
+		assert!(e.contains("no longer has the old /b.tns"), "{e}");
+		// Silent from the stop on: nothing to look at, and no long wait.
+		sim.add_file("/b.tns", b"old").unwrap();
+		let from = std::cell::Cell::new(Duration::ZERO);
+		let e = stop_upload(&mut dev, 50_000, &|| {
+			sim.inject(Fault::Stall);
+			from.set(sim.now());
+		});
+		assert!(e.contains("did not confirm /b.tns"), "{e}");
+		assert!(
+			sim.now() - from.get() < Duration::from_secs(8),
+			"{:?}",
+			sim.now() - from.get()
+		);
+	}
+}
+
 /// A stopped upload whose final status never comes still ends on silence, not after TI's 62 s.
 #[test]
 fn a_stopped_upload_without_its_final_status_ends_on_silence() {

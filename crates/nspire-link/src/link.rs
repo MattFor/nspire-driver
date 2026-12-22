@@ -9,6 +9,7 @@
 //! file-service notifications, LOGIN, disconnects) never reach a waiting request.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use log::{debug, trace, warn};
@@ -97,9 +98,15 @@ fn is_timeout(e: &Error) -> bool {
 	matches!(e, Error::Transport(TransportError::Timeout))
 }
 
+const CANCELLED: &str = "cancelled while waiting for the calculator";
+
 /// What a request stopped by its caller's [`Cancel`] check fails with.
 pub(crate) fn cancelled() -> Error {
-	Error::Transport(TransportError::Io("cancelled while waiting for the calculator".into()))
+	Error::Transport(TransportError::Io(CANCELLED.into()))
+}
+
+pub(crate) fn is_cancelled(e: &Error) -> bool {
+	matches!(e, Error::Transport(TransportError::Io(m)) if m == CANCELLED)
 }
 
 /// One link to one calculator.
@@ -161,6 +168,16 @@ impl<T: Transport> Link<T> {
 	pub fn set_cancel(&mut self, cancel: Option<Cancel>) -> Option<Cancel> {
 		self.quiet = Duration::ZERO;
 		std::mem::replace(&mut self.cancel, cancel)
+	}
+
+	/// Let the caller's check stop a wait only after this much silence. Returns the check, for
+	/// [`Link::set_cancel`] afterwards.
+	pub fn hold_cancel(&mut self, silence: Duration) -> Option<Cancel> {
+		let caller = self.cancel.clone();
+		if let Some(c) = caller.clone() {
+			self.set_cancel(Some(Arc::new(move |quiet| quiet >= silence && c(quiet))));
+		}
+		caller
 	}
 
 	/// The caller's check asks to stop.

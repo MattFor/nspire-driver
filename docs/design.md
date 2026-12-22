@@ -132,7 +132,7 @@ never hold up other work. What can wait how long:
 
 | Wait                                                    | Longest                         | Ends early when                                    |
 |---------------------------------------------------------|---------------------------------|----------------------------------------------------|
-| A file-service reply (list, stat, put, copy, rename...) | 62 s                            | the caller's cancel check says stop                |
+| A file-service reply (list, stat, put, copy, rename...) | 62 s                            | the caller's cancel check says stop (put: below)   |
 | The first data of a GetFile                             | 152 s                           | the same                                           |
 | Other replies (device info, screenshot, key)            | 10 s                            | the same                                           |
 | Resends of a frame without an ACK (CX II)               | 60 s                            | the same                                           |
@@ -147,9 +147,12 @@ never hold up other work. What can wait how long:
   the handheld confirms, its dialog is closed, and the link goes on as after a whole download. A stop in any other
   wait, or one that the handheld does not confirm within 2 s, resets the link before the next request. `Device`, the daemon's handle and `nspired::Client` honour it; OS installation
   ignores it, and so does the Esc that closes a transfer dialog after a successful transfer (about 3 s at most,
-  or 2 s of silence): a stop there would leave the dialog open for the caller's next keys. From an upload's last
-  chunk to its final status only 2 s of silence stop it: the handheld keeps the whole file by then, so a stop
-  there too would leave its dialog open. Upload chunks before the last still stop at a pause.
+  or 2 s of silence): a stop there would leave the dialog open for the caller's next keys.
+- An upload that has begun is finished, and a stop takes effect after it. Nobody has seen what a handheld keeps of a
+  document that is cut off, or of the one it replaces (protocol.md §12.4). When the caller asks to stop and the calculator
+  is silent for 2 s, the upload ends, and the error says to look at the document. `nspired::Client` waits in the same
+  way. `Device::set_stop_uploads` stops between two chunks, as TI's software does. It is off, and `nspired` does not
+  use it: a client that stops closes its connection, so the news of a lost document could not reach it.
 - The daemon cancels a request whose client closed its connection (Ctrl+C in the CLI, a cancelled MCP call, a
   closed desktop window): it checks the socket at each of those polls. `nspired::Client` with a cancel check
   closes its connection when the check says stop; the next call reconnects. A download through the daemon also

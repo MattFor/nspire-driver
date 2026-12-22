@@ -72,9 +72,9 @@ const DIALOG_POLL: Duration = Duration::from_millis(60);
 const DIALOG_LOOKS: u32 = 10;
 /// Silence that ends the dismissal: a screenshot takes about 90 ms.
 const DIALOG_SILENCE: Duration = Duration::from_secs(2);
-/// Silence that ends an upload once its last chunk is out. The handheld then keeps the whole file, so a stop
-/// there would only leave its dialog open. Short, so that a stopped call still ends in time.
-const UPLOAD_END_SILENCE: Duration = Duration::from_secs(2);
+/// Silence after which a caller may stop an upload that has begun. No handheld has shown what an upload cut off
+/// leaves of the file, nor of the one it replaces, so a stop before that waits for the end.
+const UPLOAD_SILENCE: Duration = Duration::from_secs(2);
 /// How long the handheld gets to end a download that the caller stops.
 const STOP_WAIT: Duration = Duration::from_secs(2);
 /// CX II extended device-info records may be unknown to other OS versions, which then never answer.
@@ -148,6 +148,8 @@ pub struct Device<T: Transport> {
 	os: Option<Version>,
 	/// [`OS_CLIENT`] was used since the last reset.
 	os_asked: bool,
+	/// See [`Device::set_stop_uploads`].
+	stop_uploads: bool,
 }
 
 /// One service session: a client ID talking to one device service.
@@ -339,6 +341,7 @@ impl<T: Transport> Device<T> {
 			rebooting: false,
 			os: None,
 			os_asked: false,
+			stop_uploads: false,
 		};
 		// Before any operation: OS 1.x needs the per-operation reset (see `ensure_link`).
 		if dev.family() == Family::Classic {
@@ -401,6 +404,38 @@ impl<T: Transport> Device<T> {
 			s.send(data.to_vec())?;
 			s.recv()
 		})
+	}
+
+	/// Whether the caller's check ([`Calculator::set_cancel`]) stops an upload between two chunks, as TI's
+	/// software does: no more chunks, then the session closes. Default `false`: the file is finished first.
+	///
+	/// Tried on the simulator only. What a handheld keeps of the file, and of the one it replaces, is not known
+	/// (protocol.md §12.4), so the document is looked up after such a stop, and the error says when an
+	/// incomplete one is there or the old one is gone.
+	pub fn set_stop_uploads(&mut self, stop: bool) {
+		self.stop_uploads = stop;
+	}
+
+	/// The error of an upload of `path` that the caller stopped, where `before` was the document there: with what
+	/// the calculator has there now.
+	fn upload_stopped(&mut self, path: &str, before: Option<&DirEntry>) -> Error {
+		let now = if self.link.is_broken() {
+			None // it fell silent: do not wait for it again
+		} else {
+			let caller = self
+				.link
+				.set_cancel(Some(Arc::new(|quiet: Duration| quiet >= STOP_WAIT)));
+			let now = self.stat_opt(path);
+			self.link.set_cancel(caller);
+			now.ok()
+		};
+		let found = match (before, now) {
+			(old, Some(now)) if old == now.as_ref() => return crate::link::cancelled(),
+			(None, Some(_)) => format!("an incomplete {path} is on the calculator"),
+			(Some(_), Some(_)) => format!("the calculator no longer has the old {path}"),
+			(_, None) => format!("the calculator did not confirm {path}, look at that document there"),
+		};
+		Error::Transport(TransportError::Io(format!("cancelled during the upload: {found}")))
 	}
 
 	/// Press several keys in order, [`KEY_PAUSE`] apart.
@@ -747,7 +782,8 @@ impl<T: Transport> Calculator for Device<T> {
 		}
 		let request = path::request(&[file::PUT, file::DOCUMENT], &[path], &size.to_be_bytes())?;
 		self.check_parent(path)?;
-		if let Some(existing) = self.stat_opt(path)? {
+		let before = self.stat_opt(path)?;
+		if let Some(existing) = &before {
 			if existing.kind == EntryKind::Directory {
 				return Err(Error::IsDirectory(path.into()));
 			}
@@ -766,8 +802,10 @@ impl<T: Transport> Calculator for Device<T> {
 		}
 		let dismiss = self.dismissing();
 		let total = u64::from(size);
+		let stop_uploads = self.stop_uploads;
 		let mut caller = None;
 		let sent = self.session(sid::FILE, |s| {
+			let stop = &*caller.insert(s.link.hold_cancel(UPLOAD_SILENCE));
 			s.send(request)?;
 			let ready = s.recv()?;
 			match (ready.as_slice(), status(&ready)) {
@@ -780,13 +818,9 @@ impl<T: Transport> Calculator for Device<T> {
 			let chunks = data.chunks(s.chunk());
 			let last = chunks.len().saturating_sub(1);
 			for (i, c) in chunks.enumerate() {
-				if i == last {
-					// From the last chunk on the handheld keeps the whole file: only silence may end the rest,
-					// its final status and the session's close.
-					caller = Some(
-						s.link
-							.set_cancel(Some(Arc::new(|quiet: Duration| quiet >= UPLOAD_END_SILENCE))),
-					);
+				// With the last chunk the handheld has the whole file.
+				if stop_uploads && i < last && stop.as_ref().is_some_and(|c| c(Duration::ZERO)) {
+					return Err(crate::link::cancelled());
 				}
 				let mut m = Vec::with_capacity(c.len() + 1);
 				m.push(file::CONTENTS);
@@ -799,6 +833,9 @@ impl<T: Transport> Calculator for Device<T> {
 		});
 		if let Some(cancel) = caller {
 			self.link.set_cancel(cancel);
+			if sent.as_ref().is_err_and(crate::link::is_cancelled) {
+				return Err(self.upload_stopped(path, before.as_ref()));
+			}
 		}
 		sent?;
 		if dismiss {
