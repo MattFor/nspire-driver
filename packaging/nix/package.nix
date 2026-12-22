@@ -4,6 +4,8 @@
   lib,
   stdenv,
   rustPlatform,
+  pkg-config,
+  aws-lc,
   src,
 }:
 let
@@ -21,6 +23,9 @@ rustPlatform.buildRustPackage {
     "-p"
     "nspired"
   ];
+  # nixpkgs builds Rust programs against its own AWS-LC (rustls, through nspire-update).
+  nativeBuildInputs = [ pkg-config ];
+  buildInputs = [ aws-lc ];
   # The mount tests need /dev/fuse, which the build sandbox does not have; CI runs them.
   doCheck = false;
 
