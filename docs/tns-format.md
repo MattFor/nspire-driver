@@ -489,6 +489,9 @@ order **[inferred]**. `pbname` is the problem name (empty in the corpus).
 Each variable is `<e t="T" f="F" c="0"><n>name</n><p>params</p><v>value</v></e>` (`c` and `p` optional)
 **[files]**. Values are linear TI math text ([§7.13](#713-math-expressions)).
 
+Names ignore the case of every letter, Greek and Cyrillic too. The one exception is a capital Σ after the first
+character: `stat.Σx` and `stat.σx` are two variables **[TI]**.
+
 | `t` | Type     | Example `v`                                         |
 |-----|----------|-----------------------------------------------------|
 | 1   | list     | `{1,2,3.456,7}`                                     |
@@ -684,6 +687,10 @@ r2dtotree structure **[files]**:
 - `comp`: `1` for a box never evaluated (then `out` is only `<err>0</err>`, there is no result node, and
   `attr id0` is `2147483647`), `2` after Enter, `3` after Ctrl+Enter (approximate). In an evaluated box `attr id0`
   is the `formatEntry` of the result run.
+- TI runs the evaluated boxes when it opens a document, and a box wins over the stored variable: with `a` = 10 in `sym` and
+  the box `a:=5`, `a+1` shows 6 **[TI]**. The document does not count as changed.
+- A box that gave a variable its value loses the definition when something else sets the variable: `a:=5` becomes `a` in the
+  stored text too. `Define f(x)=x^2` stays **[TI]**.
 - Enter in a box evaluates it and then starts a new paragraph holding a new, empty math box with the caret in it.
 - Actions ▸ Deactivate All sets `active="false"` on every box and keeps `out` and the result node; such boxes are
   drawn on a grey background.
@@ -1405,6 +1412,19 @@ used (`*z1**z2*`).
 - `graph3d`: `alco` the lines, `afco` the top and `abco` the bottom colour, `atns` transparency (30), `ashd` shading
   (50), `arex` `arey` resolution (21), `acmo` the colour mode, `adft` the format.
 - Colours are stored one step off in red: +1, or −1 for `FF`. Black is 65536 and blue 65791.
+- `camera3d` `prsp` 0 is the perspective projection. `cidx` is −1 for a distance that is not in the table; `dist` holds it
+  (1 to 100).
+- The box, the axes and the legend have their line fields beside them: `asbx` with `bls` `tcs` `mns` `mxs`, `asho` with
+  `als`, `aslg` with `lls`. `aalh` 1 hides the end values. `axes_3d` `afco` is the background colour (white 16776959).
+- A new range also sets the scale: 0.5 for ±5, 0.1 for ±1, 2 for ±20. `adft` 1 draws the surface without its wires. Hide
+  sets the graph's `asho` to 0.
+- The second graph is red: `afco` and `abco` 16646144. The colour follows the number in the name, modulo 7, not the order
+  on the page.
+- A parametric graph is three `expression`s (`lbl` `xp1` `yp1` `zp1`, `prms` `t,u`), a `systexpression` (`par` the three,
+  `stat` 16) and a `graph3dp` (`par` the `systexpression`). `graph3dp_e` holds `tmin` `tmax` `umin` `umax` (new: 0 to 2π and
+  0 to π), then empty `expx` `expy` `expz` `prex` `prey` `prez`, then the look of a `graph3d` with the resolution `aret`
+  `areu`. The label is `lbl_g3dp`, and `Tool3DGrapher/phs` lists the names (`*xp1*yp1*zp1*`).
+- `ztrace3d`: `adcp` the number of steps, `atns` the transparency, `arex` `arey` the resolution.
 
 **Geometry on a Graphs page [TI].** On a `mode` 1 page every length is in graph units, whatever `geos` and `geou` say:
 `circle_p` `r`, the place `t` along a line, `rect_pp` `d` and every `num`. The unit shows as `u` and `u²`.
@@ -1412,6 +1432,10 @@ used (`*z1**z2*`).
 - Free point: `point` `pton_axes` (`par` the axes system) with `x` `y` in graph coordinates, beside its place on the page.
   Point by Coordinates adds `xx` and `xy` (the typed expressions), `qy` 0 and `qr` 0; its two `coord_p` numbers then
   hold the expressions in `tge`.
+- Point by Coordinates with variables: `ptby2num` in place of `pton_axes`, with `par` the axes system and a number for each
+  coordinate. A plain variable is a `number` `num_` (`lbl` the name, `cpr` 1, `apre` 9, `stat` 8208). An expression is an
+  `expression` `r_expr` (`par` the axes system, `xtpe` 0, `stat` 16) and a `number` `calc` on it. `xx`, `xy` and `tge` then
+  hold the values. File order: the numbers, the point, its `coord_p` numbers, its text.
 - Point on a graph: `pton_g`, two `coord_p` numbers and a `text` `text_` with both numbers as `par`. A point on an axis is
   `pton_a` without a text. On a line, ray or vector `pton_l` has `t` as a length along the unit vector, on a segment as
   a fraction.
@@ -1596,9 +1620,18 @@ fields; the common tail left out):
   between them: a parent always comes before its child.
 - View ▸ Show Analytic Window: `ToolGrapher/vis` 1 and `mode` 0; Hide Analytic Window sets them back to 0 and 2.
   View ▸ Hide Scale: `ToolScale/vis` 0. A Geometry Trace is not saved.
-- Not seen on a `mode` 0 page, so Nspire Desktop writes the Graphs page's forms there **[inferred]**: Enter in the
-  entry line writes the function and `ToolGrapher/vis` 0 as on a Graphs page, with `mode` kept 0; Hide Axes, Hide
-  Axes End Values and Grid write `axes_system` `asho` and `aalh` and `grid` `agst`, `asho` and `stat`.
+- On a `mode` 0 page Hide Axes, Hide Axes End Values and Lined Grid write what they write on a Graphs page: seven `asho` 0;
+  `aalh` 1 with the end texts' `asho` and `stat` 0; `grid` `agst` 2 and `asho` 1. Not seen there: Enter in the entry line.
+  Nspire Desktop then writes the function and `ToolGrapher/vis` 0 as on a Graphs page, with `mode` kept 0 **[inferred]**.
+- A side of a triangle or polygon that something is built on is a `segment` `side_pol`: `par` the shape, `i` the side from
+  0, `smrt` 0, `sm1` −6, `sm2` 6, `stat` 16. Midpoint and Perpendicular Bisector of two points are `midpt_pp` and
+  `perpbis_pp`.
+- Place `t` of a Point On: on a triangle or polygon (`pton_pol`) the side from 0 plus the fraction along it (1.5106), on an
+  arc (`pton_arc`) the fraction of its sweep, on an ellipse (`pton_gco`) tan(θ/2). θ is the angle in the ellipse's own axes
+  from the second focus, clockwise. `rstv` `aani` `aanb` `sg` 0 follow `t`.
+- MathDraw names every point it makes, whatever the settings say. It writes an ellipse as `el_ffp`, a box as `rect_pp`, a
+  triangle as `triangle_ppp`, and one `side_pol` for each side of the last two.
+- The first field of Actions ▸ Conditions, `Show When`, is stored in the object's `lhf` (`a>1`).
 - An `area_e` text's `t` fits −tan(E/2) of the nearest point of the ellipse, E its eccentric angle, on the one
   sample seen **[inferred]**.
 - Also saved by TI: `vector` `vector_pp` (two points, fields as a segment), `circle` `circle_pp` (centre, a point
@@ -1607,8 +1640,8 @@ fields; the common tail left out):
   `number` `area_c` (a circle; `num` in `geou`²), `point` `transl_vo` (the object, a vector). Angle: `number`
   `angle_ppp` (three points; `num` in degrees, `apre` 4), its `text` (`67.38°`) and a `circle_arc` `arcofa` with
   `par` the number. The reflection of a circle is a `circle` `refl_lo` and a `point` `center_c` (`par` the image).
-- TI's constructor table also names, with fields not yet seen in a saved document: `pton_arc`, `pton_side`,
-  `pton_locp`, `midpt_pp`, `perpbis_pp`, `circle_pr`, `compass_ppp`, `length_c`, `length_ca`, `length_pl`,
+- TI's constructor table also names, with fields not yet seen in a saved document: `pton_side`,
+  `pton_locp`, `circle_pr`, `compass_ppp`, `length_c`, `length_ca`, `length_pl`,
   `length_pc`, `length_ppol`, `locus_o`, `meastr_v`, `meastr_c`, `meastr_a`, `meastr_pol`, `transl_ppo`,
   `rot_pppo`, and the labels `lbl_l`, `lbl_c`, `lbl_a`, `lbl_ca`, `lbl_pol` **[TI]** (static reading).
 
@@ -1786,7 +1819,13 @@ are the last children of `PlotInstance`.
   `TextDisplay` and `UserTextFormatted` (an r2dtotree). A new box is 63 × 54.
 - Shade Under Function: a `ShadedRegion` in the function's `PlotElement`: `RegionEdge1`, `RegionEdge2`, `ObjectType1`,
   `ObjectId1`, `ObjectType`, `ObjectId2` (−1), `IsCDF`, `LowerBoundStr`, `UpperBoundStr`, `ShadedColor` 12632512,
-  `RegionLineColor` 65536, `DisableAreaCalculation`.
+  `RegionLineColor` 65536, `DisableAreaCalculation`. An edge at −∞ is `NEGINF` **[TI]**, one at ∞ `POSINF` **[TI]** (static
+  reading).
+- Movable line on a dot plot, box plot, histogram or normal probability plot: `PlotLine type="UnivarX"` with `LineEquation`
+  `m2 := 5.5`, `Slope` the value and `Intercept` 0. Its variable is a number (`t="3"`).
+- `Document.xml` `ds_dispdig` is 0 for Auto, 1 for Float, n + 1 for Float n and 14 + n for Fix n. The labels of fits, movable
+  lines and plotted values follow it. With `ds_diagnostics` 1 the label of a fit also shows r² or R²; `TextLine3` holds
+  that text in both cases.
 - The selected cases are one set for all pages of a problem and are not saved.
 
 ### 7.9 Question (`TI.QuestionApp`)
@@ -1911,7 +1950,32 @@ Data (`vst:dataWorld`), from saved documents and TI's code **[TI]**:
   column that a run is recorded over.
 - New Data Set is `runN` after the last one. `vst:snsr/vst:col` and `vst:mtr cstm` of every page move to its columns.
 - `vst:dataWorld` ends with `replay_datasetid`, `replay_basecolumnid`, `replay_repeat`, `replay_most_current`,
-  `replay_playback_rate` and `MarkerStart`.
+  `replay_playback_rate` and `MarkerStart`. `replay_basecolumnid` 0 is the column with flag bit 2; the stamp of the data
+  set stands for Row Numbers.
+
+A run that a sensor recorded, seen in one document (a Go!Temp on USB, 600 rows) **[files]**:
+
+- `vst:snsw` holds one `vst:devc` (the interface) and one `vst:snsr` for each sensor. Fields of `vst:snsr`: `id`
+  `USB_TMP`, `dchn` 1 the channel, `dtyp` 11, `dstm` the stamp of its `vst:devc`, `col` the stamp of its column, `auto` 60,
+  `savecal` 0, `reversed` 0, `roc` 1, `unit` 4, `k0` to `k3`, `sensorname` `EasyTemp/Go!Temp`, `sensorcolnamelng`
+  `Temperature`, `sensorcolnameshrt` `Temp`, `sensordispunit` `°F`. `k0` to `k3` look like the calibration polynomial
+  **[inferred]**.
+- Column `Time`: `dataColumnFlags` 386, `snst` 0, `color` 1, `PPType` −1, `rmax` the duration, `unit` `s`. Column
+  `Temperature`: `dataColumnFlags` 1, `snst` the stamp of its `vst:snsr`, `prec` 1, `color` 2, `PPType` 0, `unit` `°F`,
+  `shnm` `Temp`.
+- Times are 1, 2, … 600 with `tbi` 1 and `tbd` 600: the first row is 1, not 0.
+- `vst:dataCollection` after `mode`: `usetyp` 1, `tbi` and `tbri` the seconds between samples, `tbd`, `time` the stamp of the
+  Time column, `st0` 1, `strp` 0, `evntmrkr` 0, `shwrt` 1, the trigger fields `trigthresh` 0, `triggerenable` 0, `trigpre`
+  0, `trigdelay` 10, `trigsen` 0, `trigtype` 0, then `ewe`, `ewea`, `se`, `sea` 0.
+- The list keeps the reading as measured (`163.3991299269999`), the cell nine decimals.
+
+A DataQuest page pasted into another problem **[TI]**:
+
+- The page brings the runs with data, their lists and the `meter.…` variables. In a problem without data the sensor and the
+  collection settings come too.
+- A run whose name is taken gets the first free `runN`. A stamp that is taken gets a new number.
+- All runs of a problem then have the same columns. The copied columns lose their sensor (`snst` 0).
+- Pasted into its own problem, the page brings no run twice.
 
 ### 7.11 Widgets (`/MyWidgets`)
 
