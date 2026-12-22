@@ -29,6 +29,27 @@ pub trait Mounter: Send + Sync {
 	/// Mount `calc` at `dir` (an existing, empty folder). `fs_name` is the source shown in the mount table
 	/// (`nspire:<port>`), `label` the calculator's name.
 	fn mount(&self, calc: SharedCalculator, dir: &Path, fs_name: &str, label: &str) -> io::Result<Box<dyn Mounted>>;
+
+	/// [`Mounter::mount`] of the calculator with this ID ([`nspire_link::DeviceInfo::id`]): what a mount keeps for
+	/// later belongs to the calculator, not to the port. The daemon calls this one.
+	fn mount_with_id(
+		&self,
+		calc: SharedCalculator,
+		dir: &Path,
+		fs_name: &str,
+		label: &str,
+		id: &str,
+	) -> io::Result<Box<dyn Mounted>> {
+		let _ = id;
+		self.mount(calc, dir, fs_name, label)
+	}
+}
+
+/// The recovery folder's name for the calculator `id`: its letters and digits (the ID comes from the device).
+/// `None` without any: the port's folder then.
+fn recovery_name(id: &str) -> Option<String> {
+	let name: String = id.chars().filter(char::is_ascii_alphanumeric).take(64).collect();
+	(!name.is_empty()).then_some(name)
 }
 
 /// A live mount.
@@ -45,9 +66,21 @@ pub trait Mounted: Send {
 pub struct FuseMounter;
 
 impl Mounter for FuseMounter {
-	fn mount(&self, calc: SharedCalculator, dir: &Path, fs_name: &str, _label: &str) -> io::Result<Box<dyn Mounted>> {
+	fn mount(&self, calc: SharedCalculator, dir: &Path, fs_name: &str, label: &str) -> io::Result<Box<dyn Mounted>> {
+		self.mount_with_id(calc, dir, fs_name, label, "")
+	}
+
+	fn mount_with_id(
+		&self,
+		calc: SharedCalculator,
+		dir: &Path,
+		fs_name: &str,
+		_label: &str,
+		id: &str,
+	) -> io::Result<Box<dyn Mounted>> {
 		let opts = nspire_fs::MountOptions {
 			fs_name: fs_name.to_owned(),
+			recovery_dir: recovery_name(id).map(|n| nspire_fs::default_recovery_dir(&n)),
 			..nspire_fs::MountOptions::default()
 		};
 		Ok(Box::new(nspire_fs::mount(calc, dir, opts)?))
@@ -341,6 +374,16 @@ mod tests {
 		let long = "é".repeat(150);
 		let f = folder_name(&long);
 		assert!(f.len() <= 200 && f.chars().all(|c| c == 'é'));
+	}
+
+	#[test]
+	fn recovery_names() {
+		assert_eq!(recovery_name("10-12 AB").as_deref(), Some("1012AB"));
+		assert_eq!(recovery_name("../../x\u{202e}").as_deref(), Some("x"));
+		assert_eq!(recovery_name(&"7".repeat(300)).unwrap().len(), 64);
+		for none in ["", "..", "/", "é"] {
+			assert_eq!(recovery_name(none), None);
+		}
 	}
 
 	#[test]

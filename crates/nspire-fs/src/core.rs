@@ -118,6 +118,15 @@ enum Backing {
 	Local,
 }
 
+/// A copy in the recovery folder (see [`State::keep`]).
+struct Rescued {
+	/// The version of the contents saved there.
+	version: u64,
+	file: PathBuf,
+	/// Written by this mount, which may write a later version over it. `false`: found there.
+	own: bool,
+}
+
 struct Node {
 	parent: u64,
 	name: String,
@@ -148,8 +157,8 @@ struct Node {
 	version: u64,
 	/// The last upload failed and nothing changed since: release does not try again.
 	failed: bool,
-	/// A temporary file saved to the recovery folder: the version saved and where.
-	rescued: Option<(u64, PathBuf)>,
+	/// Its copy in the recovery folder.
+	rescued: Option<Rescued>,
 }
 
 impl Node {
@@ -508,8 +517,8 @@ impl State {
 	}
 
 	/// Write the contents of `ino`, which exist only in memory, to `<recovery>/<path on the calculator>` and log
-	/// it. A version saved before is not saved again; a later one goes to the same place; a file of an earlier
-	/// mount is never overwritten.
+	/// it. A version saved before is not saved again; a later one goes to the same place, unless an earlier mount
+	/// made the file there: that one is never overwritten.
 	fn keep(&mut self, ino: u64, recovery: &Path) {
 		let Ok(path) = self.path(ino) else {
 			return;
@@ -520,20 +529,21 @@ impl State {
 		let first = recovery.join(path.trim_start_matches('/'));
 		let data = n.data.as_deref().unwrap_or_default();
 		let _one = COPIES.lock().unwrap_or_else(PoisonError::into_inner);
-		let target = match &n.rescued {
-			Some((v, _)) if *v == n.version => return,
-			Some((_, saved)) => saved.clone(),
+		let (target, own) = match &n.rescued {
+			Some(r) if r.version == n.version => return,
+			Some(r) if r.own => (r.file.clone(), true),
 			// The same bytes saved before (a save tried again): one copy is enough.
-			None => copies(&first)
-				.find(|c| holds(c, data))
-				.unwrap_or_else(|| free_name(&first)),
+			_ => match copies(&first).find(|c| holds(c, data)) {
+				Some(copy) => (copy, false),
+				None => (free_name(&first), true),
+			},
 		};
 		let what = if n.backing == Backing::Local {
 			"only existed in memory (the calculator stores .tns documents)"
 		} else {
 			"has changes that were not saved to the calculator"
 		};
-		match save(&target, data) {
+		match if own { save(&target, data) } else { Ok(()) } {
 			Ok(()) => {
 				let saved = format!("{path} {what}: saved to {}", target.display());
 				if n.backing == Backing::Local {
@@ -541,7 +551,11 @@ impl State {
 				} else {
 					error!("{saved}");
 				}
-				n.rescued = Some((n.version, target));
+				n.rescued = Some(Rescued {
+					version: n.version,
+					file: target,
+					own,
+				});
 			}
 			Err(e) => error!("{path} {what} and could not be saved to {}: {e}", target.display()),
 		}
@@ -853,6 +867,8 @@ impl Core {
 					n.mtime = None;
 					n.seen = SystemTime::now();
 					n.failed = false;
+					// Its copy may be deleted, and the name then taken by another mount's.
+					n.rescued = None;
 					if n.version == version {
 						n.dirty = false;
 					}

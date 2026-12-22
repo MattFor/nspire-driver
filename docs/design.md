@@ -165,8 +165,10 @@ never hold up other work. What can wait how long:
   release is never stopped and tries again for up to 10 minutes while the calculator is busy. These waits are for
   `Busy` only: the handheld's own busy status (`0E`) fails the close at once, like storage full, and the release
   does not send it again. Changes that a
-  release could not save, or that are still unsaved when the mount ends, go to the recovery folder. The mount deletes a
-  file there only after an upload of the same bytes to the same path succeeded, never by age. The mount answers the
+  release could not save, or that are still unsaved when the mount ends, go to the recovery folder. `nspired` names it
+  by the calculator's ID, and by the port when there is none. The mount deletes a
+  file there only after an upload of the same bytes to the same path succeeded, never by age, and never writes over one
+  of an earlier mount. The mount answers the
   kernel's `FUSE_INTERRUPT` with ENOSYS, so the mount checks itself whether the waiting process has SIGINT,
   SIGTERM, SIGHUP, SIGQUIT or SIGKILL pending and then answers EINTR (otherwise not even SIGKILL ends it). It
   also answers EINTR once that process has ended: a read-ahead carries the pid of the reader that started it,

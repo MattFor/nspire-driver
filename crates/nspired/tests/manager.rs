@@ -34,6 +34,8 @@ fn arrival_opens_mounts_and_notifies() {
 	assert_eq!(mount, h.mount_dir().join(&profile.name));
 	assert!(mount.is_dir());
 	assert_eq!(h.mounter.log(), vec![format!("mount {}", mount.display())]);
+	// What the mount keeps for later belongs to this calculator, at whichever port it is.
+	assert_eq!(*h.mounter.ids.lock().unwrap(), [sim.profile().device_id]);
 	let n = h.notes.wait_for("connected");
 	assert_eq!(n.summary, format!("{} connected", profile.name));
 	assert_eq!(n.open.as_deref(), Some(mount.as_path()));

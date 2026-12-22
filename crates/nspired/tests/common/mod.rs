@@ -107,6 +107,8 @@ impl Recorder {
 pub struct FakeMounter {
 	pub log: Arc<Mutex<Vec<String>>>,
 	pub calcs: Mutex<Vec<(PathBuf, SharedCalculator)>>,
+	/// The calculator IDs the mounts were made for.
+	pub ids: Mutex<Vec<String>>,
 	pub fail: AtomicBool,
 }
 
@@ -117,6 +119,18 @@ struct FakeMount {
 }
 
 impl Mounter for FakeMounter {
+	fn mount_with_id(
+		&self,
+		calc: SharedCalculator,
+		dir: &Path,
+		fs_name: &str,
+		label: &str,
+		id: &str,
+	) -> std::io::Result<Box<dyn Mounted>> {
+		self.ids.lock().unwrap().push(id.to_owned());
+		self.mount(calc, dir, fs_name, label)
+	}
+
 	fn mount(
 		&self,
 		calc: SharedCalculator,

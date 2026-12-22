@@ -85,7 +85,7 @@
 //!   browser downloads work: renaming one to a document name uploads it. Together they may take 256 MiB
 //!   (`ENOSPC` beyond). Whatever is still there when the mount ends (unmount, also after the calculator was
 //!   unplugged, or the owner dropping the [`Mount`] at shutdown) is written to the recovery folder,
-//!   [`MountOptions::recovery_dir`] (`${XDG_CACHE_HOME:-~/.cache}/nspire/unsaved/<fs_name>/` by default), at its
+//!   [`MountOptions::recovery_dir`] ([`default_recovery_dir`] of the `fs_name` by default), at its
 //!   path on the calculator and readable by the user only, and each file is logged as a warning; a name taken by
 //!   an earlier mount gets ` (2)`, ` (3)`, ... The mount deletes a file there only once the calculator has taken
 //!   the same bytes at the same path; every other one stays until the user deletes it. A process killed outright
@@ -182,7 +182,8 @@ pub struct MountOptions {
 	/// (`x-gvfs-hide`). See the crate documentation.
 	pub show_in_file_managers: bool,
 	/// Where temporary files that only ever lived in this mount's memory are saved when it ends (see the crate
-	/// documentation). `None`: `$XDG_CACHE_HOME/nspire/unsaved/<fs_name>`, or `~/.cache/nspire/unsaved/<fs_name>`.
+	/// documentation). `None`: [`default_recovery_dir`] of `fs_name`. Give each calculator its own: a mount deletes
+	/// the copies here that hold what its calculator has just taken at the same path.
 	pub recovery_dir: Option<PathBuf>,
 }
 
@@ -199,16 +200,15 @@ impl Default for MountOptions {
 	}
 }
 
-/// The recovery folder `opts` names or implies.
-fn recovery_dir(opts: &MountOptions) -> PathBuf {
-	opts.recovery_dir.clone().unwrap_or_else(|| {
-		let cache = std::env::var_os("XDG_CACHE_HOME")
-			.map(PathBuf::from)
-			.filter(|p| p.is_absolute())
-			.or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
-			.unwrap_or_else(std::env::temp_dir);
-		cache.join("nspire").join("unsaved").join(source_name(&opts.fs_name))
-	})
+/// `$XDG_CACHE_HOME/nspire/unsaved/<name>`, or `~/.cache/nspire/unsaved/<name>`; the characters of `name` are
+/// limited as those of [`MountOptions::fs_name`].
+pub fn default_recovery_dir(name: &str) -> PathBuf {
+	let cache = std::env::var_os("XDG_CACHE_HOME")
+		.map(PathBuf::from)
+		.filter(|p| p.is_absolute())
+		.or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+		.unwrap_or_else(std::env::temp_dir);
+	cache.join("nspire").join("unsaved").join(source_name(name))
 }
 
 /// A mounted calculator. Dropping it unmounts, like [`Mount::unmount`].
@@ -329,7 +329,9 @@ pub fn mount(calc: SharedCalculator, mountpoint: &Path, opts: MountOptions) -> i
 		opts.cache_ttl,
 		opts.read_only,
 		(me.uid(), me.gid()),
-		recovery_dir(&opts),
+		opts.recovery_dir
+			.clone()
+			.unwrap_or_else(|| default_recovery_dir(&opts.fs_name)),
 	));
 	let fs = || fuse::NspireFs {
 		core: Arc::clone(&core),
@@ -384,6 +386,12 @@ mod tests {
 		assert!(o.contains(&MountOption::CUSTOM("x-gvfs-hide".into())));
 		assert!(o.contains(&MountOption::RO) && !o.contains(&MountOption::RW));
 		assert!(o.contains(&MountOption::FSName("a_b".into())));
+	}
+
+	#[test]
+	fn default_recovery_dirs() {
+		let dir = default_recovery_dir("1012AB/x");
+		assert!(dir.ends_with("nspire/unsaved/1012AB_x"), "{}", dir.display());
 	}
 
 	#[test]

@@ -745,7 +745,7 @@ fn mount_one(
 		let calc: SharedCalculator = Arc::new(Mutex::new(
 			Box::new(HandleCalc::new(Arc::clone(handle))) as Box<dyn Calculator>
 		));
-		match mounter.mount(calc, &dir, &format!("nspire:{port}"), &info.name) {
+		match mounter.mount_with_id(calc, &dir, &format!("nspire:{port}"), &info.name, &info.id) {
 			// File managers list a mount outside the home folder only when utab carries the mark.
 			Ok(guard) if fallback && !mount::marked_for_file_managers(&dir) => {
 				warn!(

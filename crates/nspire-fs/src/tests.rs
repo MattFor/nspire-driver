@@ -1571,6 +1571,45 @@ fn a_recovery_copy_goes_once_the_calculator_has_its_contents() {
 	assert!(!dir.exists());
 }
 
+/// A copy that an earlier mount left serves for the same bytes, but what changes after that goes to a new file.
+#[test]
+fn a_recovery_copy_of_an_earlier_mount_is_never_written_over() {
+	let fake = Fake::new();
+	fake.put("/a.tns", b"abc");
+	let dir = temp_folder("adopted");
+	let unsaved = |data: &[u8]| {
+		let core = fake.core_saving_to(LONG, false, dir.clone());
+		let fh = core.open(ino(&core, "/a.tns").unwrap(), true).unwrap();
+		core.write(fh, 0, data).unwrap();
+		core.rescue();
+		(core, fh)
+	};
+	// Detached with the file still open, as after a lazy unmount.
+	drop(unsaved(b"one"));
+	let (core, fh) = unsaved(b"one");
+	assert!(!dir.join("a.tns (2)").exists(), "one copy of the same bytes");
+	core.write(fh, 0, b"two").unwrap();
+	core.rescue();
+	assert_eq!(std::fs::read(dir.join("a.tns")).unwrap(), b"one");
+	assert_eq!(std::fs::read(dir.join("a.tns (2)")).unwrap(), b"two");
+	// Its own copy keeps its place.
+	core.write(fh, 0, b"six").unwrap();
+	core.rescue();
+	assert_eq!(std::fs::read(dir.join("a.tns")).unwrap(), b"one");
+	assert_eq!(std::fs::read(dir.join("a.tns (2)")).unwrap(), b"six");
+	assert!(!dir.join("a.tns (3)").exists());
+
+	// Once the calculator has it, the copy's name is free for another mount.
+	core.flush(fh).unwrap();
+	assert!(!dir.join("a.tns (2)").exists());
+	std::fs::write(dir.join("a.tns (2)"), b"another mount's").unwrap();
+	core.write(fh, 0, b"ten").unwrap();
+	core.rescue();
+	assert_eq!(std::fs::read(dir.join("a.tns (2)")).unwrap(), b"another mount's");
+	assert_eq!(std::fs::read(dir.join("a.tns (3)")).unwrap(), b"ten");
+	std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn truncate_with_only_readers_open_changes_the_calculator_at_once() {
 	let fake = Fake::new();
