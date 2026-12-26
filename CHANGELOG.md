@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- For developers: `nspire-link`, `nspire-tns`, `nspire-update`, and `nspired` without its default features build on
+  macOS and Windows. They are not tested with a calculator there yet.
+
 ## [1.1.0] - 11:55 CET 02-01-2027
 
 ### Added
