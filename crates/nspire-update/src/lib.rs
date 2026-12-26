@@ -497,9 +497,12 @@ impl Client {
 			match check_release(&data, release) {
 				Ok(()) => {
 					fs::rename(&part, &target).map_err(io_err(&target))?;
-					File::open(cache_dir)
-						.and_then(|d| d.sync_all())
-						.map_err(io_err(cache_dir))?;
+					// Windows opens no folder as a file.
+					if cfg!(unix) {
+						File::open(cache_dir)
+							.and_then(|d| d.sync_all())
+							.map_err(io_err(cache_dir))?;
+					}
 					progress(done);
 					return Ok(target);
 				}
