@@ -215,5 +215,5 @@ never hold up other work. What can wait how long:
 The real calculator (CX II-T CAS, OS 6.4.0.74) is plugged into the development PC. Only one process may use it:
 wrap every hardware command in
 `flock -o "$XDG_RUNTIME_DIR/nspire-hw.lock" <cmd>` (`-o`, or a daemon started inside keeps the lock).
-Never send an OS image to it, never touch anything outside a test folder you create (`/nspire-driver-test*`,
+Never send an OS image to it, never touch anything outside a test folder of the run (`/nspire-driver-test*`,
 removed afterwards), never change its settings.

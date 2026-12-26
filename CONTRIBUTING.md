@@ -5,7 +5,7 @@ needed.
 
 ## Building
 
-Rust 1.88 or newer. `./install` builds and installs for your user; for development:
+Rust 1.88 or newer. `./install` builds and installs for the current user; for development:
 
 ```sh
 cargo build
@@ -44,7 +44,7 @@ The library crates follow SemVer from 1.0.0: a change to a public item that brea
 - Mark a new public enum, and a struct that may get fields, `#[non_exhaustive]`.
 - Keep internals `pub(crate)`. A module public only for this workspace's binaries and tests is `#[doc(hidden)]`.
 - Before `release`, compare the API with crates.io (`cargo install --locked cargo-semver-checks` once). Pass the
-  bump you will give `release`: the version in `Cargo.toml` is still the old one.
+  bump that `release` gets: the version in `Cargo.toml` is still the old one.
 
 ```sh
 cargo semver-checks --workspace --exclude nspire-cli --release-type minor

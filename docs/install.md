@@ -71,11 +71,11 @@ sorts before `73-seat-late.rules`, where both apply the tag. Without the rule, `
 `nspired` notifies; both print the fix.
 
 A second line does the same for Vernier's Go!Temp, Go!Link and Go!Motion sensors (vendor ID `08F7`), which Nspire
-Desktop reads for live data. It covers their `hidraw` nodes only. After you install or change the file for a sensor,
-reload the rules and plug the sensor in again.
+Desktop reads for live data. It covers their `hidraw` nodes only. After the file is installed or changed for a
+sensor, reload the rules and plug the sensor in again.
 
 Without a seat manager (no logind or elogind), `uaccess` does nothing. Add `GROUP="<group>"` to the rule, with a
-group your account is in, so `0660` admits that group, then reload: `sudo udevadm control --reload && sudo udevadm
+group of the user account, so `0660` admits that group, then reload: `sudo udevadm control --reload && sudo udevadm
 trigger --subsystem-match=usb --attr-match=idVendor=0451`.
 
 ## Removal

@@ -49,7 +49,7 @@ nspire key esc home
 nspire type 'x^2+1'
 nspire backup ~/nspire-backup                # run it again to resume or refresh
 nspire restore ~/nspire-backup
-nspire os-install TI-Nspire.tcc2             # asks you to type "install"
+nspire os-install TI-Nspire.tcc2             # goes on after the word "install" is typed
 nspire os-update --check                     # is a newer OS out? (exit status 1 if so)
 nspire os-update                             # download the newest OS from TI and install it
 ```
@@ -116,14 +116,14 @@ the newest OS of the connected model, and when it is newer than the installed on
 `~/.cache/nspire/os` (`$XDG_CACHE_HOME`), verifies it and installs it exactly as `os-install` does, confirmation
 included. An interrupted download resumes on the next run; a verified download is reused.
 
-- TI licenses the OS: before the first download the licence's name, its page and a summary are shown and you type
-  `accept`, or pass `--accept-ti-license`. The acceptance is remembered per licence in `~/.config/nspire`
+- TI licenses the OS: the first download shows the licence's name, its page and a summary. Type `accept`, or
+  pass `--accept-ti-license`. The acceptance is remembered per licence in `~/.config/nspire`
   (`$XDG_CONFIG_HOME`). `--yes` and `--json` do not accept it.
 - `--check` only compares: it prints the installed and the newest version and exits 0 when the installed OS is the
   newest, 1 when an update is available (11 when TI's server cannot be reached). With `--json` it prints
   `installed`, `latest`, `update_available`, `file`, `url`, `size`, `info_url` and `license_url`; without
   `--check` the same object carries `install`, the `os-install` summary (or `null` when nothing was installed).
-- `--os-file FILE` installs a file you already have, with the same checks and no network.
+- `--os-file FILE` installs a file from the computer, with the same checks and no network.
 - `--force` reinstalls the installed version or sends an older one.
 
 The Clickpad and Touchpad models' OS is no longer served by TI; `os-update` says so. Which file each model takes,
