@@ -1675,19 +1675,28 @@ fn forget_copies(recovery: &Path, path: &str, data: &[u8]) {
 	}
 }
 
-/// Write `data` to `path`, readable by the user only.
+/// Write `data` to `path`, readable by the user only. A disk that is full leaves an older copy there as it is.
 fn save(path: &Path, data: &[u8]) -> io::Result<()> {
 	if let Some(dir) = path.parent() {
 		DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
 	}
-	let mut f = OpenOptions::new()
+	// One name for all: `COPIES` lets one copy at a time through.
+	let part = path.with_file_name(".nspire-partial");
+	let _ = std::fs::remove_file(&part);
+	let written = OpenOptions::new()
 		.write(true)
-		.create(true)
-		.truncate(true)
+		.create_new(true)
 		.mode(0o600)
-		.open(path)?;
-	f.write_all(data)?;
-	f.sync_all()
+		.open(&part)
+		.and_then(|mut f| {
+			f.write_all(data)?;
+			f.sync_all()
+		})
+		.and_then(|()| std::fs::rename(&part, path));
+	if written.is_err() {
+		let _ = std::fs::remove_file(&part);
+	}
+	written
 }
 
 #[cfg(test)]

@@ -33,8 +33,9 @@
 - An OS installation no longer ends with "disconnected" when the calculator restarts quickly after it.
 - A command that waits for the calculator gets its turn in order. Before, a busy mounted folder could push it back until
   it ended with "Busy".
-- A document with an element of more than 100 attributes is refused. A crafted one could keep a processor busy for a
-  long time.
+- A document with a huge number of attributes in its elements, or with more than 256 elements inside each other, is
+  refused. A crafted one could keep a processor busy for a long time or end the program.
+- A disk that is full no longer damages an older copy in `~/.cache/nspire/unsaved` when a newer one is written.
 - Ctrl+C on a program that reads from the mounted calculator no longer makes other programs wait 10 s for its folder.
 - TI's software under Wine no longer hangs when it closes a connection that is still busy.
 - Each TI program in a Wine prefix is told once that a calculator is there. Before, one program could be told twice.

@@ -1,5 +1,7 @@
 //! Document.xml and ProblemN.xml to the model (spec sections 5 to 7).
 
+use std::cell;
+
 use roxmltree::{Node, ParsingOptions};
 
 use crate::Error;
@@ -12,13 +14,19 @@ use crate::model::{
 /// spreadsheet has 460 000 nodes in 6.5 MB.
 const NODES_LIMIT: u32 = 4_000_000;
 
-/// Attribute cap per element: the parser compares each attribute with all others of its element, so 100 000 in one
-/// take 18 s, and 32 MiB of elements with 1000 each take 10 s (with 100 each 2.5 s, with a few 1.4 s). TI's
-/// elements have fewer than ten.
-const ATTRIBUTES_LIMIT: usize = 100;
+/// Work cap per document, in attributes of an element squared: the parser compares each with all others of its element,
+/// so 100 000 in one take 18 s. A Notes paragraph has nine for each change of its format, all in one element; 1000
+/// changes take a twelfth of this.
+pub(crate) const MAX_WORK: usize = 1_000_000_000;
 
-/// Whether an element of `text` has more than [`ATTRIBUTES_LIMIT`] attributes, counted by their quoted values.
-fn too_many_attributes(text: &str) -> bool {
+/// Elements inside each other: the readers below go down by recursion, and 15 000 levels end a thread with 2 MB of
+/// stack.
+const DEPTH_LIMIT: usize = 256;
+
+/// Why `text` is not read: its elements have more attributes, counted by their quoted values, than what is left of
+/// [`MAX_WORK`] allows, or more than [`DEPTH_LIMIT`] levels.
+fn too_much(text: &str, work: &cell::Cell<usize>) -> Option<String> {
+	let mut depth = 0usize;
 	let mut rest = text;
 	'markup: while let Some(at) = rest.find('<') {
 		rest = &rest[at..];
@@ -28,29 +36,38 @@ fn too_many_attributes(text: &str) -> bool {
 				continue 'markup;
 			}
 		}
-		let mut values = 0;
+		let end = rest.starts_with("</");
+		let mut values = 0usize;
 		loop {
-			let Some(at) = rest.find(['>', '"', '\'']) else {
-				return false;
-			};
+			let at = rest.find(['>', '"', '\''])?;
 			let quote = rest.as_bytes()[at] as char;
+			let empty = rest[..at].ends_with('/');
 			rest = &rest[at + 1..];
 			if quote == '>' {
+				if end {
+					depth = depth.saturating_sub(1);
+				} else if !empty {
+					depth += 1;
+				}
 				break;
 			}
 			values += 1;
-			if values > ATTRIBUTES_LIMIT {
-				return true;
+			if values * values > work.get() {
+				return Some("its elements have too many attributes".into());
 			}
 			rest = rest.split_once(quote).map_or("", |(_, after)| after);
 		}
+		work.set(work.get() - values * values);
+		if depth > DEPTH_LIMIT {
+			return Some(format!("more than {DEPTH_LIMIT} elements are inside each other"));
+		}
 	}
-	false
+	None
 }
 
-fn xml(text: &str) -> Result<roxmltree::Document<'_>, String> {
-	if too_many_attributes(text) {
-		return Err(format!("an element has more than {ATTRIBUTES_LIMIT} attributes"));
+fn xml<'a>(text: &'a str, work: &cell::Cell<usize>) -> Result<roxmltree::Document<'a>, String> {
+	if let Some(why) = too_much(text, work) {
+		return Err(why);
 	}
 	// DTDs (and so entity declarations) are refused.
 	let options = ParsingOptions {
@@ -115,8 +132,8 @@ pub(crate) struct DocInfo {
 	pub problem_count: Option<usize>,
 }
 
-pub(crate) fn document(source: &str) -> Result<DocInfo, Error> {
-	let doc = xml(source).map_err(|e| Error::entry("Document.xml", e))?;
+pub(crate) fn document(source: &str, work: &cell::Cell<usize>) -> Result<DocInfo, Error> {
+	let doc = xml(source, work).map_err(|e| Error::entry("Document.xml", e))?;
 	let root = doc.root_element();
 	check_protection(root, "Document.xml")?;
 	let mut info = DocInfo::default();
@@ -148,8 +165,9 @@ pub(crate) fn problem(
 	entry: &str,
 	attachments: &[Attachment],
 	warnings: &mut Vec<String>,
+	work: &cell::Cell<usize>,
 ) -> Result<Problem, Error> {
-	let doc = xml(source).map_err(|e| Error::entry(entry, e))?;
+	let doc = xml(source, work).map_err(|e| Error::entry(entry, e))?;
 	let root = doc.root_element();
 	check_protection(root, entry)?;
 	let variables = child(root, "sym")
@@ -161,7 +179,7 @@ pub(crate) fn problem(
 			layout: card.attribute("clay").and_then(|v| v.parse().ok()).unwrap_or(0),
 			panes: elements(card)
 				.filter(|n| n.tag_name().name() == "wdgt")
-				.map(|w| pane(w, entry, attachments, warnings))
+				.map(|w| pane(w, entry, attachments, warnings, work))
 				.collect(),
 		})
 		.collect();
@@ -191,10 +209,16 @@ fn variable(e: Node<'_, '_>) -> Variable {
 	}
 }
 
-fn pane(w: Node<'_, '_>, entry: &str, attachments: &[Attachment], warnings: &mut Vec<String>) -> Pane {
+fn pane(
+	w: Node<'_, '_>,
+	entry: &str,
+	attachments: &[Attachment],
+	warnings: &mut Vec<String>,
+	work: &cell::Cell<usize>,
+) -> Pane {
 	let kind = PageKind::from_type(w.attribute("type").unwrap_or_default());
 	let mut rich = |source: Option<String>, what: &str| {
-		rich_text(&source.unwrap_or_default()).unwrap_or_else(|e| {
+		rich_text(&source.unwrap_or_default(), work).unwrap_or_else(|e| {
 			warnings.push(format!("{entry}: unreadable {what} text: {e}"));
 			RichText::default()
 		})
@@ -295,11 +319,11 @@ fn spreadsheet(w: Node<'_, '_>) -> Vec<Column> {
 }
 
 /// Reduces an r2dtotree (stored as text inside the page XML) to paragraphs of styled runs.
-pub(crate) fn rich_text(source: &str) -> Result<RichText, String> {
+fn rich_text(source: &str, work: &cell::Cell<usize>) -> Result<RichText, String> {
 	if source.trim().is_empty() {
 		return Ok(RichText::default());
 	}
-	let doc = xml(source)?;
+	let doc = xml(source, work)?;
 	let is_para = |n: &Node<'_, '_>| n.tag_name().name() == "node" && n.attribute("name") == Some("1para");
 	let paragraphs = doc
 		.root_element()
@@ -377,14 +401,60 @@ fn push_run(runs: &mut Vec<Run>, text: &str, style: RunStyle) {
 mod tests {
 	use super::*;
 
+	fn xml(text: &str) -> Result<roxmltree::Document<'_>, String> {
+		super::xml(text, &cell::Cell::new(MAX_WORK))
+	}
+
+	fn rich_text(source: &str) -> Result<RichText, String> {
+		super::rich_text(source, &cell::Cell::new(MAX_WORK))
+	}
+
+	/// A Notes paragraph with 300 formats is one element with 2700 attributes; the budget is that of a document.
+	#[test]
+	fn a_paragraph_with_many_formats_is_read() {
+		let formats: String = (0..300)
+			.map(|i| {
+				["tc", "fc", "fn", "fs", "fst", "fest", "feun", "cc", "pp"]
+					.map(|a| format!(" {a}{i}=\"0\""))
+					.concat()
+			})
+			.collect();
+		let page =
+			format!("<r2dtotree><node name=\"1para\"><leaf name=\"0text\"{formats}>abc</leaf></node></r2dtotree>");
+		let work = cell::Cell::new(MAX_WORK);
+		let read = super::rich_text(&page, &work).unwrap();
+		assert_eq!(read.paragraphs[0].runs[0].text, "abc");
+		assert!((2700 * 2700..2800 * 2800).contains(&(MAX_WORK - work.get())));
+		work.set(2700 * 2700);
+		assert!(super::rich_text(&page, &work).is_err());
+	}
+
+	#[test]
+	fn too_many_levels_are_refused() {
+		let nested = |n: usize| format!("<r>{}x{}</r>", "<node a='/'>".repeat(n), "</node>".repeat(n));
+		assert!(xml(&nested(DEPTH_LIMIT - 1)).is_ok());
+		for n in [DEPTH_LIMIT, 100_000] {
+			let e = xml(&nested(n)).unwrap_err();
+			assert!(e.contains("more than 256 elements"), "{n}: {e}");
+		}
+		// Beside each other they are not levels.
+		let flat = "<a/><b c='1'/><d e='1' /><f>x</f><!-- <g> -->".repeat(5000);
+		assert!(xml(&format!("<r>{flat}</r>")).is_ok());
+		let math = format!(
+			"<r2dtotree><node name=\"1para\">{}</node></r2dtotree>",
+			"<node>".repeat(100_000)
+		);
+		assert!(rich_text(&math).is_err());
+	}
+
 	#[test]
 	fn an_element_with_too_many_attributes_is_refused() {
 		let attrs = |n: usize| (0..n).map(|i| format!(" a{i}='>'")).collect::<String>();
-		assert!(xml(&format!("<r><e{}/></r>", attrs(ATTRIBUTES_LIMIT))).is_ok());
+		assert!(xml(&format!("<r><e{}/></r>", attrs(3000))).is_ok());
 		// Behind a comment, CDATA or an instruction with a lone quote, too.
 		for before in ["", "<!-- ' -->", "<![CDATA[ ' ]]>", "<?p ' ?>"] {
 			let e = xml(&format!("<r>{before}<e{}/></r>", attrs(100_000))).unwrap_err();
-			assert!(e.contains("more than 100 attributes"), "{before}: {e}");
+			assert!(e.contains("too many attributes"), "{before}: {e}");
 		}
 		// Cut off anywhere: refused by the parser, never read for ever.
 		let whole = format!("<r><!--'--><![CDATA[']]><?p '?><e{}/></r>", attrs(3));

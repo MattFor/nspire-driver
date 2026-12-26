@@ -1,5 +1,7 @@
 //! Reading: container, entries, XML, model.
 
+use std::cell::Cell;
+
 use miniz_oxide::inflate::TINFLStatus;
 
 use crate::container::{self, Entry, METHOD_DEFLATE, METHOD_STORED, METHOD_TI};
@@ -37,7 +39,8 @@ impl Document {
 			.iter()
 			.find(|e| e.name == "Document.xml")
 			.ok_or_else(|| Error::NotTns("no Document.xml entry".into()))?;
-		let info = parse::document(&utf8(take(doc_entry, &mut xml, &mut warnings)?, "Document.xml")?)?;
+		let work = Cell::new(parse::MAX_WORK);
+		let info = parse::document(&utf8(take(doc_entry, &mut xml, &mut warnings)?, "Document.xml")?, &work)?;
 
 		let mut problems: Vec<(u32, &Entry<'_>)> = archive
 			.entries
@@ -59,7 +62,7 @@ impl Document {
 		let mut parsed = Vec::with_capacity(problems.len());
 		for (_, e) in problems {
 			let source = utf8(take(e, &mut xml, &mut warnings)?, &e.name)?;
-			parsed.push(parse::problem(&source, &e.name, &attachments, &mut warnings)?);
+			parsed.push(parse::problem(&source, &e.name, &attachments, &mut warnings, &work)?);
 		}
 		if let Some(n) = info.problem_count.filter(|&n| n != parsed.len()) {
 			warnings.push(format!(

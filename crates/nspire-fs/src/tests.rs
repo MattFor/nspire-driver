@@ -15,7 +15,7 @@ use nspire_link::{
 	TransportError, Version,
 };
 
-use super::{Core, MAX_FILE, ROOT, SCRATCH_LIMIT, errno};
+use super::{Core, MAX_FILE, ROOT, SCRATCH_LIMIT, errno, save};
 use crate::caller;
 
 const LONG: Duration = Duration::from_secs(3600);
@@ -1534,6 +1534,26 @@ fn unsaved_documents_go_to_the_recovery_folder() {
 	assert!(!dir.join("a.tns (2)").exists());
 	assert_eq!(std::fs::read(dir.join("a.tns")).unwrap(), b"xyz");
 	std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A copy that cannot be written leaves the older one whole, and no part of itself.
+#[test]
+fn a_failed_copy_leaves_the_older_one() {
+	let dir = temp_folder("failed-copy");
+	let copy = dir.join("Maths/a.tns");
+	save(&copy, b"first").unwrap();
+	save(&copy, b"second").unwrap();
+	assert_eq!(std::fs::read(&copy).unwrap(), b"second");
+	// Nothing can be written beside it.
+	std::fs::create_dir_all(dir.join("Maths/.nspire-partial/x")).unwrap();
+	assert!(save(&copy, b"third").is_err());
+	assert_eq!(std::fs::read(&copy).unwrap(), b"second");
+	std::fs::remove_dir_all(dir.join("Maths/.nspire-partial")).unwrap();
+	// Nothing can take the place of a folder.
+	std::fs::create_dir_all(dir.join("Maths/b.tns/x")).unwrap();
+	assert!(save(&dir.join("Maths/b.tns"), b"fourth").is_err());
+	assert!(!dir.join("Maths/.nspire-partial").exists());
+	std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// A recovery copy goes only when the calculator takes the same bytes at the same path; the same failed save makes
