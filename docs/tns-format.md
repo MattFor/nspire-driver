@@ -1101,7 +1101,7 @@ string cell (`="{−0.314…,…}"`), taken from `stat.values` **[TI]**.
 - `statIndex`, each number read in a file that TI saved **[TI]**: z Test 15, t Test 16, 2-Sample z Test 17, 2-Sample t
   Test 18, 1-Prop z Test 19, 2-Prop z Test 20, χ² GOF 21, 2-Sample F Test 23, Normal Pdf 36, Normal Cdf 37, t Pdf 39,
   t Cdf 40, χ² Pdf 42, χ² Cdf 43, F Pdf 44, F Cdf 45. The order of the Statistics menu does not give the numbers after
-  43. TI's software ends when it opens an F Pdf with 49, so write only numbers from this list.
+  43. Write only numbers from this list.
 - `stat` is 0 for a distribution and for a test with the Data Input Method `Data`. It is 1 for `Stats` and for a test
   without that choice (1-Prop, 2-Prop, χ² GOF) **[TI]**.
 - Each Draw adds a `TI.DataGrapher` pane (`PlotType galileoType="4"`, `mFlags` 3072) after the Lists widget, in
