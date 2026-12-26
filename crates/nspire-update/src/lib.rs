@@ -135,9 +135,9 @@ pub const CX_II_LICENSE: License = License {
 	name: "Texas Instruments Education Technology License Agreement, TI-Nspire CX II Handheld Operating Systems",
 	url: CX_II_CAS_PAGE,
 	summary: "A personal, non-exclusive, non-transferable single-user licence to download and install the OS on a \
-	          TI-Nspire CX II, CX II-T, CX II CAS, CX II-T CAS or CX II-C CAS. You may keep one copy for backup; you \
-	          may not redistribute, modify, reverse-engineer, rent or sell it. Users under 18 must review the terms \
-	          with a parent or guardian. No warranty; Texas law applies.",
+	          TI-Nspire CX II, CX II-T, CX II CAS, CX II-T CAS or CX II-C CAS. One copy for backup is \
+	          allowed; redistribution, modification, reverse engineering, rent and sale are not. Users under 18 must \
+	          review the terms with a parent or guardian. No warranty; Texas law applies.",
 };
 
 /// The licence of the TI-Nspire 3.x/4.x handheld software (CX, CX CAS, CM, Clickpad and Touchpad models).
@@ -146,8 +146,8 @@ pub const CLASSIC_LICENSE: License = License {
 	name: "TI-Nspire 3.x/4.x Math and Science Learning Software for TI Handheld, Single User License",
 	url: CX_CAS_PAGE,
 	summary: "A personal, non-exclusive, non-transferable licence to install and use the software on a TI handheld. \
-	          You may make one copy for backup; you may not reverse-assemble or reverse-compile it, defeat its \
-	          protection, or sell, rent, lease or transfer it. No warranty.",
+	          One copy for backup is allowed; reverse assembly or compilation, defeat of its protection, sale, rent, \
+	          lease and transfer are not. No warranty.",
 };
 
 /// One OS product: the image extension and the handhelds that take it.

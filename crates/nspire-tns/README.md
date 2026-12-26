@@ -26,6 +26,8 @@ fn main() -> Result<(), nspire_tns::Error> {
 The format is specified in
 [docs/tns-format.md](https://github.com/MattFor/nspire-driver/blob/master/docs/tns-format.md).
 
+TI-Nspire is a trademark of Texas Instruments. This project is not affiliated with or endorsed by TI.
+
 ## License
 
 MIT, see [LICENSE](../../LICENSE). By [MattFor](https://github.com/MattFor).

@@ -196,13 +196,13 @@ if [ "$systemd" = yes ]; then
         echo "warning: could not start nspired.service; run: systemctl --user enable --now nspired.service" >&2
     fi
 else
-    echo "nspired starts at your next login (XDG autostart); to start it now: \"$bindir/nspired\" &"
+    echo "nspired starts at the next login (XDG autostart); to start it now: \"$bindir/nspired\" &"
 fi
 
 if [ "$udev" = yes ]; then
     if cmp -s packaging/udev/70-ti-nspire.rules "$rule"; then
         echo "The udev rule is already installed: $rule"
-    elif ask "Install the udev rule $rule with sudo, so you can open the calculator without root?"; then
+    elif ask "Install the udev rule $rule with sudo, to open the calculator without root?"; then
         sudo install -Dm644 packaging/udev/70-ti-nspire.rules "$rule"
         eval "$reload_udev"
         record "$rule"

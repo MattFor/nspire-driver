@@ -199,6 +199,8 @@ one Python document, `/nspire-driver-test-cli-keep/hello_cli.tns`:
 NSPIRE_HW=1 cargo test -p nspire-cli --test hardware -- --ignored --test-threads=1
 ```
 
+TI-Nspire is a trademark of Texas Instruments. This project is not affiliated with or endorsed by TI.
+
 ## License
 
 MIT, see [LICENSE](../../LICENSE). By [MattFor](https://github.com/MattFor).

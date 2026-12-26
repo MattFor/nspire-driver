@@ -255,7 +255,7 @@ impl From<nspire_update::Error> for CliError {
 			U::UnknownModel(_) => CliError::failure("unknown_model", message)
 				.hint("download the OS from education.ti.com and install it with nspire os-install"),
 			U::NotServed { .. } => CliError::failure("not_served", message)
-				.hint("an image you already have can still be installed with nspire os-install"),
+				.hint("an OS image already on disk can still be installed with nspire os-install"),
 			U::Network { .. } | U::Http { .. } => CliError::new(NETWORK, "network", message).hint(
 				"check the internet connection and retry (an interrupted download resumes); offline, pass an image \
 				 with --os-file",

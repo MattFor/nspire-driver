@@ -33,6 +33,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Linux only. Mounting needs `/dev/fuse` and `fusermount3` (the `fuse3` package); libfuse is not linked.
 
+TI-Nspire is a trademark of Texas Instruments. This project is not affiliated with or endorsed by TI.
+
 ## License
 
 MIT, see [LICENSE](../../LICENSE). By [MattFor](https://github.com/MattFor).

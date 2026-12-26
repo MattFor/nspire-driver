@@ -3,9 +3,9 @@
 Can the official Windows software, running under Wine, see a USB handheld that `nspired` owns on
 Linux?
 
-**Verdict: GO, built and proven on hardware.** You need one small native `winusb.dll` (9 functions), a
-static fake device entry in the Wine prefix, and a loopback socket into `nspired`. You change no TI binary
-and no Wine source. The bridge lives in `crates/nspire-wine` (section 4). On 2026-11-18 TI's own NavNet
+**Verdict: GO, built and proven on hardware.** It takes one small native `winusb.dll` (9 functions), a
+static fake device entry in the Wine prefix, and a loopback socket into `nspired`. No TI binary and no Wine
+source is changed. The bridge lives in `crates/nspire-wine` (section 4). On 2026-11-18 TI's own NavNet
 stack, running under Wine, completed the NNSE handshake with the real CX II-T CAS through the shim and a
 Linux forwarder, read its device information, listed its files, echoed 512- and 1024-byte frames, and
 followed hotplug arrival and removal (section 5). The licensed GUI itself is not shown: a prefix copy

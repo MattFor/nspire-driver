@@ -125,3 +125,9 @@ reach real hardware by accident). Simulated calculators sit at `usb:1-1`, `usb:1
 they are not mounted and notifications only go to the log. Hardware tests are ignored by default:
 `NSPIRE_HW=1 flock <lock> cargo test -p nspired --test hardware -- --ignored --test-threads=1`, or set
 `NSPIRE_HW_LOCK=<lock>` instead of the `flock` wrapper.
+
+TI-Nspire is a trademark of Texas Instruments. This project is not affiliated with or endorsed by TI.
+
+## License
+
+MIT, see [LICENSE](../../LICENSE). By [MattFor](https://github.com/MattFor).

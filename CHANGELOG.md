@@ -9,32 +9,30 @@
 
 ### Changed
 
-- A cancelled download stops at once, and the calculator is ready for the next request. Before, it sent the whole
-  file first.
+- With `nspired` running, a cancelled download stops at once, and the calculator is ready for the next request. Before,
+  it sent the whole file first.
 - A copy in `~/.cache/nspire/unsaved` goes away once the calculator has taken the same contents under the same name. The
   same failed save no longer makes a second copy.
-- A cancelled upload finishes the document that it is sending. Before, a cancel during a pause cut it off, and what the
-  calculator then kept of the old document is not known.
+- With `nspired` running, a cancelled upload finishes the document that it is sending. Before, a cancel during a pause
+  cut it off, and what the calculator then kept of the old document is not known.
 - Unsaved copies go to `~/.cache/nspire/unsaved/ID`, named by the calculator's ID and no longer by the USB port. Copies
   in the older folders stay there.
 - `nspired wine-setup` names the download of `winusb.dll` when it finds none, as after `cargo install`.
 
 ### Fixed
 
-- Documents with many large photos or very full spreadsheets can be read. The limit is 1 GiB of contents, up from
-  128 MiB.
+- Documents with many large photos or very full spreadsheets can be read. The limit is 1 GiB of contents in all, up from
+  128 MiB. The XML of the pages keeps its limit of 128 MiB.
 - `nspire get`, `shot` and `backup` replace a link left at their temporary file name. Before, they wrote through it. A
   file that they replace keeps its permissions.
 - GTK file managers no longer download every document of a calculator folder that they show when TI's software is
   installed under Wine. Others, such as KDE's Dolphin, still can.
 - An upload no longer fails when the calculator takes more than 2 s to store the document.
-- A second calculator at the same USB port no longer deletes the unsaved copies of the first. A copy from an earlier
-  connection is no longer overwritten by a newer version of the document.
 - An OS installation no longer ends with "disconnected" when the calculator restarts quickly after it.
 - A command that waits for the calculator gets its turn in order. Before, a busy mounted folder could push it back until
   it ended with "Busy".
 - A document with a huge number of attributes in its elements, or with more than 256 elements inside each other, is
-  refused. A crafted one could keep a processor busy for a long time or end the program.
+  refused. A crafted one could keep a processor busy for a long time, fill the memory or end the program.
 - A disk that is full no longer damages an older copy in `~/.cache/nspire/unsaved` when a newer one is written.
 - Ctrl+C on a program that reads from the mounted calculator no longer makes other programs wait 10 s for its folder.
 - TI's software under Wine no longer hangs when it closes a connection that is still busy.

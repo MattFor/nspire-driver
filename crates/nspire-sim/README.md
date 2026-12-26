@@ -28,6 +28,8 @@ The behaviour it reproduces is specified in
 [docs/protocol.md](https://github.com/MattFor/nspire-driver/blob/master/docs/protocol.md); the crate
 documentation lists the faults and the inspection methods.
 
+TI-Nspire is a trademark of Texas Instruments. This project is not affiliated with or endorsed by TI.
+
 ## License
 
 MIT, see [LICENSE](../../LICENSE). By [MattFor](https://github.com/MattFor).

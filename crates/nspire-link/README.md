@@ -32,6 +32,8 @@ Opening a calculator needs access to its USB device: see the udev rule in the
 `Screenshot::to_png`. The wire format is specified in
 [docs/protocol.md](https://github.com/MattFor/nspire-driver/blob/master/docs/protocol.md).
 
+TI-Nspire is a trademark of Texas Instruments. This project is not affiliated with or endorsed by TI.
+
 ## License
 
 MIT, see [LICENSE](../../LICENSE). By [MattFor](https://github.com/MattFor).

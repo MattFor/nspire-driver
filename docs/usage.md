@@ -38,7 +38,7 @@ TI's software uses a calculator, the mount and other programs get `Busy`. TI's c
 completed the handshake with a real CX II-T CAS, read its information, listed its files and followed hotplug through
 the bridge, and TI's licensed window lists the calculator under Connected Handhelds; transfers through that window
 are untested. One calculator at a time. To record a session for a bug report, set `NSPIRED_WINE_CAPTURE` to a file
-path before you start `nspired`: it writes every transfer whole, with no root needed.
+path before `nspired` starts: it writes every transfer whole, with no root needed.
 Details: [wine-bridge.md](wine-bridge.md).
 
 ## Supported models
