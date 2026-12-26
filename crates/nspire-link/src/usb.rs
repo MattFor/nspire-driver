@@ -64,6 +64,12 @@ impl UsbDevice {
 			(f, _) => f,
 		}
 	}
+
+	/// Whether WinUSB is bound to the device, the only driver through which a program can open it.
+	#[cfg(windows)]
+	pub fn has_winusb(&self) -> bool {
+		self.info.driver().is_some_and(|d| d.eq_ignore_ascii_case("winusb"))
+	}
 }
 
 /// Every connected TI-Nspire handheld (and unknown devices from the Nspire product-ID range). Opens nothing.
@@ -98,17 +104,32 @@ fn bus_of(info: &nusb::DeviceInfo) -> u8 {
 	info.busnum()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn bus_of(info: &nusb::DeviceInfo) -> u8 {
-	info.bus_id().parse().unwrap_or(0)
+	u8::from_str_radix(info.bus_id(), 16).unwrap_or(0)
+}
+
+/// Windows names a bus by the path of its controller: the number is its place among them.
+#[cfg(windows)]
+fn bus_of(info: &nusb::DeviceInfo) -> u8 {
+	let mut buses: Vec<String> = nusb::list_buses()
+		.wait()
+		.map(|l| l.map(|b| b.bus_id().to_owned()).collect())
+		.unwrap_or_default();
+	buses.sort_unstable();
+	let place = buses.iter().position(|b| b == info.bus_id());
+	place.and_then(|i| u8::try_from(i + 1).ok()).unwrap_or(0)
 }
 
 fn map_err(e: nusb::Error) -> TransportError {
 	match e.kind() {
 		nusb::ErrorKind::Disconnected | nusb::ErrorKind::NotFound => TransportError::Disconnected,
+		#[cfg(target_os = "linux")]
 		nusb::ErrorKind::PermissionDenied => TransportError::PermissionDenied(format!(
 			"{e}; install the udev rule that grants access to TI-Nspire calculators (vendor 0451)"
 		)),
+		#[cfg(not(target_os = "linux"))]
+		nusb::ErrorKind::PermissionDenied => TransportError::PermissionDenied(e.to_string()),
 		nusb::ErrorKind::Busy => TransportError::Busy(e.to_string()),
 		_ => TransportError::Io(e.to_string()),
 	}
@@ -162,6 +183,31 @@ fn drain<T: BulkOrInterrupt, D: EndpointDirection>(ep: &mut nusb::Endpoint<T, D>
 	true
 }
 
+/// Asks a CX II to drop its session and start the handshake again: the "Force Release" that TI's software sends when it
+/// opens a handheld (wine-bridge.md §5.1).
+#[cfg(windows)]
+fn release_session(ep_out: &mut nusb::Endpoint<Bulk, Out>) -> Result<(), TransportError> {
+	use crate::nnse::{Frame, addr, svc};
+	let frame = Frame {
+		misc: 0,
+		service: svc::ADDRESS,
+		src: addr::HOST,
+		dst: addr::CALC,
+		unknown: 0,
+		opt: 0,
+		seq: 0,
+		payload: vec![0x01],
+	};
+	ep_out.submit(frame.encode().into());
+	match ep_out.wait_next_complete(CANCEL_TIMEOUT) {
+		Some(c) => c
+			.status
+			.map_err(|e| TransportError::Io(format!("USB transfer failed: {e}"))),
+		None if drain(ep_out) => Err(TransportError::Timeout),
+		None => Err(TransportError::Io("cancelled OUT transfer did not return".into())),
+	}
+}
+
 impl std::fmt::Debug for UsbTransport {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		f.debug_struct("UsbTransport")
@@ -202,6 +248,8 @@ impl UsbTransport {
 			debug!("selecting USB configuration {value} (was {active:?})");
 			handle.set_configuration(value).wait().map_err(map_err)?;
 		}
+		// WinUSB has no port reset: `release_session` below does the work of it.
+		#[cfg(not(windows))]
 		handle.reset().wait().map_err(map_err)?;
 		drop(handle);
 		let fresh = Self::reappear(device)?;
@@ -212,9 +260,14 @@ impl UsbTransport {
 		let interface = handle.claim_interface(0).wait().map_err(map_err)?;
 		let (ep_in, ep_out) = Self::endpoints(&handle)?;
 		let mut ep_in = interface.endpoint::<Bulk, In>(ep_in).map_err(map_err)?;
-		let ep_out = interface.endpoint::<Bulk, Out>(ep_out).map_err(map_err)?;
+		#[cfg_attr(not(windows), expect(unused_mut, reason = "only Windows writes here"))]
+		let mut ep_out = interface.endpoint::<Bulk, Out>(ep_out).map_err(map_err)?;
 		for _ in 0..IN_TRANSFERS {
 			ep_in.submit(Buffer::new(IN_SIZE));
+		}
+		#[cfg(windows)]
+		if device.family(config) == Family::CxII {
+			release_session(&mut ep_out)?;
 		}
 		debug!(
 			"opened {:04x} on bus {} address {} in configuration {value}; OUT packet size {}",

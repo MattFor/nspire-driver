@@ -25,6 +25,8 @@
 //! need [`connect`], [`list_devices`], [`watch`] and [`Client`] depend on it with `default-features = false`.
 
 mod client;
+#[cfg(windows)]
+mod no_socket;
 // The IPC wire format: shared with the daemon, its tests and the CLI's, not a stable API.
 #[doc(hidden)]
 pub mod proto;
@@ -35,7 +37,9 @@ mod select;
 #[doc(hidden)]
 pub mod daemon;
 
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 
 pub use client::{Client, Watch, connect, connect_via, list_devices, list_devices_via, watch, watch_via};
 pub use proto::{DeviceEvent, DeviceState, DeviceSummary, MAX_PAYLOAD};
@@ -47,6 +51,7 @@ pub const SOCKET_FILE: &str = "nspired/nspired.sock";
 
 /// The per-user runtime directory: `$XDG_RUNTIME_DIR` if it is set to an absolute path, otherwise
 /// `/run/user/<uid>` if that exists.
+#[cfg(unix)]
 pub fn runtime_dir() -> Option<PathBuf> {
 	match std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
 		Some(d) if d.is_absolute() => Some(d),
@@ -59,8 +64,9 @@ pub fn runtime_dir() -> Option<PathBuf> {
 
 /// Where the daemon listens: `<runtime dir>/nspired/nspired.sock` ([`SOCKET_FILE`]). `None` if there is no runtime
 /// directory, or it or the socket's folder is not private ([`check_private_dir`]): a socket there could belong to
-/// anyone.
+/// anyone. Always `None` on Windows, where no daemon runs.
 pub fn socket_path() -> Option<PathBuf> {
+	#[cfg(unix)]
 	match socket_in(&runtime_dir()?) {
 		Ok(socket) => Some(socket),
 		Err(e) => {
@@ -68,10 +74,13 @@ pub fn socket_path() -> Option<PathBuf> {
 			None
 		}
 	}
+	#[cfg(windows)]
+	None
 }
 
 /// The socket below `runtime`, once both folders pass [`check_private_dir`]. A missing socket folder passes: no
 /// daemon runs, and connecting then fails as for a missing socket.
+#[cfg(unix)]
 fn socket_in(runtime: &Path) -> std::io::Result<PathBuf> {
 	check_private_dir(runtime)?;
 	let socket = runtime.join(SOCKET_FILE);
@@ -83,6 +92,7 @@ fn socket_in(runtime: &Path) -> std::io::Result<PathBuf> {
 
 /// Refuse a directory other users could plant files in or read: it must be a real directory (not a symlink)
 /// owned by this user, with no permissions for group or others.
+#[cfg(unix)]
 pub fn check_private_dir(dir: &Path) -> std::io::Result<()> {
 	use std::os::unix::fs::MetadataExt;
 	let refuse = |why: String| {
@@ -114,6 +124,7 @@ pub fn check_private_dir(dir: &Path) -> std::io::Result<()> {
 /// Give `dir` mode 0700 if it is a real directory owned by this user and open to others; anything else (a
 /// symlink, another user's folder) is left for [`check_private_dir`] to refuse. Call it only on a folder whose
 /// parent passed [`check_private_dir`], so nobody else can swap it in between.
+#[cfg(unix)]
 pub fn tighten_own_dir(dir: &Path) -> std::io::Result<()> {
 	use std::os::unix::fs::{MetadataExt, PermissionsExt};
 	let meta = std::fs::symlink_metadata(dir)?;
@@ -174,6 +185,7 @@ pub fn port_name(bus: u8, port_chain: &[u8]) -> String {
 /// What to tell a user whose calculator cannot be opened for lack of permission: a udev rule that gives the
 /// logged-in user access to TI-Nspire handhelds (vendor 0451, products e010-e03f), and how to apply it without
 /// rebooting. The file hides one of that name from a package, so it holds the rule for Vernier's sensors too.
+#[cfg(target_os = "linux")]
 pub fn permission_fix(port: &str) -> String {
 	format!(
 		"No permission to open the TI-Nspire at {port}: a udev rule is missing. Install one and reload udev:\n  \
@@ -181,6 +193,24 @@ pub fn permission_fix(port: &str) -> String {
 		 MODE=\"0660\", TAG+=\"uaccess\"' 'SUBSYSTEM==\"hidraw\", KERNELS==\"0003:08F7:000[234].*|0003:08F7:0018.*\", \
 		 MODE=\"0660\", TAG+=\"uaccess\"' | sudo tee /etc/udev/rules.d/70-ti-nspire.rules\n  \
 		 sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=0451"
+	)
+}
+
+/// What to tell a user whose calculator macOS does not open.
+#[cfg(target_os = "macos")]
+pub fn permission_fix(port: &str) -> String {
+	format!(
+		"macOS does not let this program open the TI-Nspire at {port}. Close TI's software and other programs that use \
+		 the TI-Nspire, then plug it in again."
+	)
+}
+
+/// What to tell a user whose calculator has no WinUSB driver, the only one that programs can open.
+#[cfg(windows)]
+pub fn permission_fix(port: &str) -> String {
+	format!(
+		"Windows has no WinUSB driver for the TI-Nspire at {port}. Give it one with Zadig (https://zadig.akeo.ie); for a \
+		 CX II, TI's Student Software or Computer Link also install it. Then plug the TI-Nspire in again."
 	)
 }
 
@@ -197,6 +227,7 @@ mod tests {
 		assert_eq!(clean_text("Zoë 計算機 ✓"), "Zoë 計算機 ✓");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn private_dirs() {
 		use std::os::unix::fs::PermissionsExt;
@@ -232,6 +263,7 @@ mod tests {
 		std::fs::remove_dir(&d).unwrap();
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn socket_folder_must_be_private() {
 		use std::os::unix::fs::PermissionsExt;
@@ -257,6 +289,7 @@ mod tests {
 		assert_eq!(port_name(3, &[1, 4, 2]), "usb:3-1.4.2");
 	}
 
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn fix_names_the_port_and_the_rule() {
 		let f = permission_fix("usb:1-9");
