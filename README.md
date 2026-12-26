@@ -35,7 +35,8 @@ TI-Nspire is a trademark of [Texas Instruments](https://education.ti.com). This 
 
 ## Requirements
 
-- Linux, `fuse3`, `shared-mime-info` and a notification daemon; Rust 1.88 or newer to build.
+- Linux, `fuse3`, `shared-mime-info` and a notification daemon; Rust 1.88 or newer to build. On macOS and Windows,
+  [Nspire Desktop](https://github.com/MattFor/nspire-desktop) reaches the calculator without this project.
 - Access to the calculator's USB device: the [udev rule](docs/install.md#usb-access) that `./install` offers.
 - For the Wine bridge: Wine and TI-Nspire Student or Teacher Software in a Wine prefix.
 
