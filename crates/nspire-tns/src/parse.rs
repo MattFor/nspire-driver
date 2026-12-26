@@ -16,7 +16,8 @@ const NODES_LIMIT: u32 = 4_000_000;
 
 /// Work cap per document, in attributes of an element squared: the parser compares each with all others of its element,
 /// so 100 000 in one take 18 s. A Notes paragraph has nine for each change of its format, all in one element; 1000
-/// changes take a twelfth of this.
+/// changes take a twelfth of this. The `xmlns` names of the elements around it count too: the parser looks through
+/// them, and copies them all for an element with a name of its own.
 pub(crate) const MAX_WORK: usize = 1_000_000_000;
 
 /// Elements inside each other: the readers below go down by recursion, and 15 000 levels end a thread with 2 MB of
@@ -26,7 +27,8 @@ const DEPTH_LIMIT: usize = 256;
 /// Why `text` is not read: its elements have more attributes, counted by their quoted values, than what is left of
 /// [`MAX_WORK`] allows, or more than [`DEPTH_LIMIT`] levels.
 fn too_much(text: &str, work: &cell::Cell<usize>) -> Option<String> {
-	let mut depth = 0usize;
+	// For each open element, the `xmlns` names that are valid in it.
+	let mut scopes: Vec<usize> = Vec::new();
 	let mut rest = text;
 	'markup: while let Some(at) = rest.find('<') {
 		rest = &rest[at..];
@@ -37,28 +39,33 @@ fn too_much(text: &str, work: &cell::Cell<usize>) -> Option<String> {
 			}
 		}
 		let end = rest.starts_with("</");
-		let mut values = 0usize;
+		let mut names = if end { 0 } else { scopes.last().copied().unwrap_or(0) };
+		let mut values = names;
 		loop {
 			let at = rest.find(['>', '"', '\''])?;
 			let quote = rest.as_bytes()[at] as char;
-			let empty = rest[..at].ends_with('/');
+			let before = &rest[..at];
+			let empty = before.ends_with('/');
 			rest = &rest[at + 1..];
 			if quote == '>' {
 				if end {
-					depth = depth.saturating_sub(1);
+					scopes.pop();
 				} else if !empty {
-					depth += 1;
+					scopes.push(names);
 				}
 				break;
 			}
+			let name = before.trim_end_matches(['=', ' ', '\t', '\r', '\n']);
+			let name = name.rsplit([' ', '\t', '\r', '\n']).next().unwrap_or(name);
+			names += usize::from(name.starts_with("xmlns"));
 			values += 1;
-			if values * values > work.get() {
-				return Some("its elements have too many attributes".into());
-			}
 			rest = rest.split_once(quote).map_or("", |(_, after)| after);
 		}
-		work.set(work.get() - values * values);
-		if depth > DEPTH_LIMIT {
+		let Some(left) = work.get().checked_sub(values.saturating_mul(values)) else {
+			return Some("its elements have too many attributes".into());
+		};
+		work.set(left);
+		if scopes.len() > DEPTH_LIMIT {
 			return Some(format!("more than {DEPTH_LIMIT} elements are inside each other"));
 		}
 	}
@@ -445,6 +452,25 @@ mod tests {
 			"<node>".repeat(100_000)
 		);
 		assert!(rich_text(&math).is_err());
+	}
+
+	/// Each `<a xmlns:z>` holds a copy of all names around it: 2.5 MB of text took more than 3 GB.
+	#[test]
+	fn too_many_names_from_outside_are_refused() {
+		let names = |n: usize| (0..n).map(|i| format!(" xmlns:a{i} = 'u'")).collect::<String>();
+		for inside in ["<a xmlns:z='u'/>", "<a0:x/>", "<a>x</a>"] {
+			let doc = |n: usize| format!("<r{}>{}</r>", names(n), inside.repeat(100_000));
+			assert!(xml(&doc(20)).is_ok(), "{inside}");
+			let e = xml(&doc(30_000)).unwrap_err();
+			assert!(e.contains("too many attributes"), "{inside}: {e}");
+		}
+		// Shared out over the levels.
+		let level = format!("<r{}>", names(200)).repeat(200);
+		let many = format!("{level}{}{}", "<a xmlns:z='u'/>".repeat(100_000), "</r>".repeat(200));
+		assert!(xml(&many).unwrap_err().contains("too many attributes"));
+		// The names end with their element.
+		let beside = format!("<b{}/><b{}></b>", names(20), names(20)).repeat(5000);
+		assert!(xml(&format!("<r>{beside}</r>")).is_ok());
 	}
 
 	#[test]
