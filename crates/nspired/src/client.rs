@@ -2,6 +2,7 @@
 //! USB when the daemon is not running.
 
 use std::io;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,6 +15,8 @@ use nspire_link::{
 };
 use serde_json::{Map, Value, json};
 
+#[cfg(windows)]
+use crate::no_socket::UnixStream;
 use crate::proto::{self, DeviceEvent, DeviceState, DeviceSummary, Frame, Op, WireEntry, WireError, WireInfo, WireKey};
 use crate::select::{ConnectError, Selector, select, state_error};
 use crate::{permission_fix, port_name, socket_path};
@@ -91,6 +94,7 @@ impl Client {
 
 	/// The daemon closes connections that sit idle; reconnect before a request if it has. Nothing has been sent
 	/// on the old connection since its last reply, so this never repeats a request.
+	#[cfg(unix)]
 	fn revive(&mut self) -> io::Result<()> {
 		let mut probe = [0u8; 1];
 		let flags = rustix::net::RecvFlags::PEEK | rustix::net::RecvFlags::DONTWAIT;
@@ -100,6 +104,11 @@ impl Client {
 			self.stream.set_write_timeout(Some(REPLY_TIMEOUT))?;
 		}
 		Ok(())
+	}
+
+	#[cfg(windows)]
+	fn revive(&mut self) -> io::Result<()> {
+		match self.stream {}
 	}
 
 	/// Connect and pin the calculator `selector` picks ([`select`]): its ID when that is unique, else its port,
@@ -505,17 +514,28 @@ fn direct(selector: &Selector) -> std::result::Result<Box<dyn Calculator>, Conne
 	}
 }
 
+/// Whether the system refuses this user the device: no udev rule on Linux, another driver than WinUSB on Windows.
+#[cfg(unix)]
+fn no_access(d: &usb::UsbDevice) -> bool {
+	let node = format!("/dev/bus/usb/{:03}/{:03}", d.bus, d.address);
+	rustix::fs::access(
+		node.as_str(),
+		rustix::fs::Access::READ_OK | rustix::fs::Access::WRITE_OK,
+	)
+	.is_err_and(|e| e == rustix::io::Errno::ACCESS || e == rustix::io::Errno::PERM)
+}
+
+#[cfg(windows)]
+fn no_access(d: &usb::UsbDevice) -> bool {
+	!d.has_winusb()
+}
+
 fn usb_summaries(found: &[usb::UsbDevice]) -> Vec<DeviceSummary> {
 	found
 		.iter()
 		.map(|d| {
 			let port = port_name(d.bus, &d.port_chain);
-			let node = format!("/dev/bus/usb/{:03}/{:03}", d.bus, d.address);
-			let denied = rustix::fs::access(
-				node.as_str(),
-				rustix::fs::Access::READ_OK | rustix::fs::Access::WRITE_OK,
-			)
-			.is_err_and(|e| e == rustix::io::Errno::ACCESS || e == rustix::io::Errno::PERM);
+			let denied = no_access(d);
 			DeviceSummary {
 				id: d.serial.as_deref().map(crate::clean_text),
 				name: d.product.to_owned(),

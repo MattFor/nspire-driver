@@ -706,12 +706,13 @@ pub fn models_for_extension(ext: &str) -> Vec<&'static str> {
 	product_for_extension(ext).map_or_else(Vec::new, |p| p.models.to_vec())
 }
 
-/// `${XDG_CACHE_HOME:-~/.cache}/nspire/os`, where downloads are kept.
+/// `${XDG_CACHE_HOME:-~/.cache}/nspire/os`, where downloads are kept; `%LOCALAPPDATA%\nspire\os` on Windows.
 pub fn cache_dir() -> Option<PathBuf> {
 	xdg("XDG_CACHE_HOME", ".cache").map(|d| d.join("nspire/os"))
 }
 
-/// `${XDG_CONFIG_HOME:-~/.config}/nspire`, where licence acceptances are remembered.
+/// `${XDG_CONFIG_HOME:-~/.config}/nspire`, where licence acceptances are remembered; `%LOCALAPPDATA%\nspire` on
+/// Windows.
 pub fn config_dir() -> Option<PathBuf> {
 	xdg("XDG_CONFIG_HOME", ".config").map(|d| d.join("nspire"))
 }
@@ -720,7 +721,10 @@ fn xdg(var: &str, fallback: &str) -> Option<PathBuf> {
 	std::env::var_os(var)
 		.map(PathBuf::from)
 		.filter(|p| p.is_absolute())
-		.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(fallback)))
+		.or_else(|| match cfg!(windows) {
+			true => std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+			false => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(fallback)),
+		})
 }
 
 const ACCEPTED_FILE: &str = "ti-licenses-accepted";
