@@ -55,8 +55,8 @@ jobs:
 
       - name: Shell
         run: |
-          set -- install .github/bump-version packaging/stage packaging/package packaging/runit/nspired/run \
-            packaging/runit/nspired/finish
+          set -- install .github/bump-version packaging/stage packaging/package packaging/licenses \
+            packaging/runit/nspired/run packaging/runit/nspired/finish
           shellcheck "$@"
           shfmt -d -i 4 -ci -bn "$@"
 
@@ -133,6 +133,12 @@ jobs:
           test -x "$home/.local/bin/nspired"
           HOME=$home ./install --uninstall
           test -z "$(find "$home" -name 'nspire*')"
+
+      - name: Licences of the crates in the programs
+        # Fails here, not in a release, when a new crate comes without a licence text.
+        run: |
+          packaging/licenses x86_64-unknown-linux-musl nspire-cli nspired >/dev/null
+          packaging/licenses x86_64-pc-windows-gnu nspire-wine >/dev/null
 
       - name: Package dry run
         run: cargo publish --dry-run --locked --workspace

@@ -38,8 +38,12 @@ instead: `cp -R /usr/share/nspire-driver/runit/nspired ~/service/`. After `./ins
 For any other distribution, the release tarball `nspire-driver-x86_64-unknown-linux-musl-v*.tar.gz` holds both
 programs and the installer below: unpack it, then run `./install --bin-dir .` in it.
 
+Every archive and package holds the licences of the Rust crates in its programs: `LICENSE-THIRD-PARTY`, or the
+`copyright` file of the `.deb`. The list for `winusb.dll` is `nspire-wine-v*-licenses.txt` on the releases page.
+
 Packagers stage the files with `packaging/stage DESTDIR PREFIX BINDIR`; `packaging/package BINDIR OUT` makes the
-`.deb` and `.rpm` from built programs.
+`.deb` and `.rpm` from built programs. Without a `LICENSE-THIRD-PARTY` in the folder, `packaging/stage` makes the list
+with `cargo` from the crates of the build.
 
 ## The installer
 
@@ -87,4 +91,5 @@ trigger --subsystem-match=usb --attr-match=idVendor=0451`.
 
 It stops `nspired`, then removes the files listed in the manifest the installer kept
 (`~/.local/share/nspire-driver/install-manifest`): the binaries, the MIME type, the autostart entry, the user unit
-and, after asking, the udev rule. A file changed since it was installed is kept, and the installer says so.
+and, after asking, the udev rule. A file changed since it was installed is kept, and the installer says so. A runit
+service copied by hand stays. Before the removal, stop it with `sv down ~/service/nspired` and delete that folder.

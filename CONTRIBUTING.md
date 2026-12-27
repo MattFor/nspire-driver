@@ -26,7 +26,8 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --features nspire-cli/sim,nspired/sim -- -D warnings
 cargo clippy -p nspire-wine --target x86_64-pc-windows-gnu --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --lib
-shellcheck install .github/bump-version && shfmt -d -i 4 -ci -bn install .github/bump-version
+shellcheck install .github/bump-version packaging/stage packaging/package packaging/licenses
+shfmt -d -i 4 -ci -bn install .github/bump-version packaging/stage packaging/package packaging/licenses
 npx prettier@3.9.6 --check .
 cargo deny check
 ```

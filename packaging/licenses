@@ -1,0 +1,105 @@
+#!/bin/sh
+# Writes the licences of the crates that are built into the programs for TARGET: a list, then each text once.
+# Fails when a crate comes without a text.
+#
+#   packaging/licenses TARGET [PACKAGE]... >LICENSE-THIRD-PARTY
+set -eu
+[ $# -ge 1 ] || {
+    echo "usage: $0 TARGET [PACKAGE]..." >&2
+    exit 2
+}
+export LC_ALL=C
+target=$1
+shift
+for p; do
+    shift
+    set -- "$@" --package "$p"
+done
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/texts" "$work/users"
+
+cargo tree --locked --target "$target" --edges normal,no-proc-macro "$@" \
+    --prefix none --no-dedupe --format '{p}|{l}|{r}' >"$work/tree"
+cargo metadata --locked --format-version 1 --filter-platform "$target" >"$work/metadata"
+# "NAME vVERSION|FOLDER" of every package that cargo knows
+grep -oE '"name":"[^"]*","version":"[^"]*","id":"|"manifest_path":"[^"]*"' "$work/metadata" \
+    | awk -F'"' '$2 == "name" { name = $4 " v" $8; next } { sub("/Cargo.toml$", "", $4); print name "|" $4 }' >"$work/folders"
+# Our own crates, which cargo shows with their folder, have the licence of the program.
+sed -n -e '/ (\//d' -e 's/^\([^ |]* v[^ |]*\)[^|]*|/\1|/p' "$work/tree" | sort -u \
+    | awk -F'|' 'NR == FNR { folder[$1] = $2; next } { print $0 "|" folder[$1] }' "$work/folders" - >"$work/crates"
+
+libraries="Rust's standard library"
+holders='Copyright (c) The Rust Project Contributors'
+printf '%-28s %s\n' "$libraries" 'MIT OR Apache-2.0  https://github.com/rust-lang/rust' >"$work/list"
+case $target in
+    *-musl)
+        libraries="$libraries, musl"
+        holders="$holders
+Copyright (c) 2005-2020 Rich Felker, et al."
+        printf '%-28s %s\n' musl 'MIT  https://musl.libc.org' >>"$work/list"
+        ;;
+esac
+# Another crate of the same repository, for a crate without a text
+awk -F'|' '$3 != "" { print $3 "|" $4 }' "$work/crates" >"$work/repositories"
+while IFS='|' read -r crate licence url folder; do
+    # The text is with the crate, at the top of its git workspace, or with another crate of its repository.
+    {
+        printf '%s\n' "$folder" "$folder/../.."
+        URL=$url awk -F'|' '$1 == ENVIRON["URL"] { print $2 }' "$work/repositories"
+    } >"$work/places"
+    while read -r d; do
+        find "$d" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'unlicense*' -o -iname 'copying*' \
+            -o -iname 'copyright*' -o -iname 'notice*' \) | sort >"$work/files"
+        [ ! -s "$work/files" ] || break
+    done <"$work/places"
+    [ -s "$work/files" ] || {
+        echo "licenses: no licence text in $crate ($folder)" >&2
+        exit 1
+    }
+    crate="${crate%% *} ${crate##* v}"
+    printf '%-28s %s\n' "$crate" "$licence  $url" >>"$work/list"
+    while read -r f; do
+        # Most texts differ in their spaces and line ends only.
+        id=$(tr -s ' \t\r\n' ' ' <"$f" | cksum | tr ' ' -)
+        [ -f "$work/users/$id" ] || {
+            echo "$id" >>"$work/order"
+            tr -d '\r' <"$f" >"$work/texts/$id"
+        }
+        grep -qxF "$crate" "$work/users/$id" 2>/dev/null || echo "$crate" >>"$work/users/$id"
+    done <"$work/files"
+done <"$work/crates"
+
+line=--------------------------------------------------------------------------------
+cat <<EOF
+The programs hold code of these projects. "OR" between licences leaves the choice. The texts follow the list.
+
+$(cat "$work/list")
+
+$line
+$libraries
+
+$holders
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+EOF
+while read -r id; do
+    echo "$line"
+    paste -sd, "$work/users/$id" | sed 's/,/, /g' | fold -s -w 110
+    echo
+    cat "$work/texts/$id"
+    echo
+done <"$work/order"

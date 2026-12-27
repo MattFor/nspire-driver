@@ -27,6 +27,14 @@ for f in run finish; do
     install -Dm755 "packaging/runit/nspired/$f" "$root/share/nspire-driver/runit/nspired/$f"
 done
 
+# The licences of the crates in the programs: a release brings the list, a build from source has the crates.
+mkdir -p "$root/share/licenses/nspire-driver"
+if [ -f LICENSE-THIRD-PARTY ]; then
+    cat LICENSE-THIRD-PARTY
+else
+    packaging/licenses "$(rustc -vV | sed -n 's/^host: //p')" nspire-cli nspired
+fi >"$root/share/licenses/nspire-driver/LICENSE-THIRD-PARTY"
+
 # nspire writes its completions and man pages; a cross build cannot run it.
 if "$bin/nspire" --version >/dev/null 2>&1; then
     mkdir -p "$root/share/bash-completion/completions" "$root/share/zsh/site-functions" \

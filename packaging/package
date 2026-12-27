@@ -37,8 +37,11 @@ for kind; do
     packaging/stage "$root" /usr "$bin"
     case $kind in
         deb)
-            install -Dm644 LICENSE "$root/usr/share/doc/nspire-driver/copyright"
-            mkdir -p "$root/DEBIAN"
+            # Debian keeps every licence in this one file.
+            mkdir -p "$root/usr/share/doc/nspire-driver" "$root/DEBIAN"
+            cat LICENSE "$root/usr/share/licenses/nspire-driver/LICENSE-THIRD-PARTY" \
+                >"$root/usr/share/doc/nspire-driver/copyright"
+            rm -r "$root/usr/share/licenses"
             echo /etc/xdg/autostart/nspired.desktop >"$root/DEBIAN/conffiles"
             {
                 printf 'Package: nspire-driver\nVersion: %s-1\nArchitecture: %s\n' "$version" "$deb_arch"
@@ -50,7 +53,8 @@ for kind; do
             dpkg-deb --root-owner-group -Zxz --build "$root" "$out/nspire-driver_${version}-1_$deb_arch.deb"
             ;;
         rpm)
-            (cd "$root" && find . ! -type d | sed 's|^\.||' | sort) >"$work/files"
+            cp LICENSE "$root/usr/share/licenses/nspire-driver/"
+            (cd "$root" && find . ! -type d ! -path './usr/share/licenses/*' | sed 's|^\.||' | sort) >"$work/files"
             # rpmbuild compresses man pages after the list is made.
             sed -i -e 's|^/etc/.*|%config(noreplace) &|' -e 's|^/usr/share/man/.*|&*|' "$work/files"
             # Our own folders go away with the package; the others belong to the system.
@@ -69,7 +73,7 @@ $description
 %install
 cp -a $root/. %{buildroot}/
 %files -f $work/files
-%license LICENSE
+%license /usr/share/licenses/nspire-driver
 SPEC
             rpmbuild -bb --target "$rpm_arch" --define "_topdir $work/rpmbuild" --define "_rpmdir $out" \
                 --define "_build_id_links none" --define "_sourcedir $PWD" --define "_builddir $PWD" \

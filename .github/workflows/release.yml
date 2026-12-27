@@ -57,6 +57,9 @@ jobs:
             fi
           done
 
+      - name: Licences of the crates in the programs
+        run: packaging/licenses "$TARGET" nspire-cli nspired >LICENSE-THIRD-PARTY
+
       - name: Archive
         # cargo-binstall's default layout: <crate>-<target>-v<version>/<binary>. The installer comes with nspired.
         run: |
@@ -67,7 +70,7 @@ jobs:
             bin=${pair##*:}
             d=$crate-$TARGET-v$v
             mkdir "$d"
-            cp "target/$TARGET/release/$bin" LICENSE README.md "$d/"
+            cp "target/$TARGET/release/$bin" LICENSE LICENSE-THIRD-PARTY README.md "$d/"
             if [ "$crate" = nspired ]; then
               cp -R install packaging "$d/"
             fi
@@ -76,7 +79,8 @@ jobs:
           # Both programs with ./install and packaging/stage: the tarball for distributions without a package.
           d=nspire-driver-$TARGET-v$v
           mkdir "$d"
-          cp "target/$TARGET/release/nspire" "target/$TARGET/release/nspired" LICENSE README.md install "$d/"
+          cp "target/$TARGET/release/nspire" "target/$TARGET/release/nspired" LICENSE LICENSE-THIRD-PARTY README.md \
+            install "$d/"
           cp -R packaging "$d/"
           tar -czf "dist/$d.tar.gz" "$d"
 
@@ -107,6 +111,11 @@ jobs:
           cargo build --release --locked --target x86_64-pc-windows-gnu -p nspire-wine
           mkdir dist
           cp target/x86_64-pc-windows-gnu/release/nspire_wine.dll "dist/nspire-wine-v${GITHUB_REF_NAME#v}-winusb.dll"
+          {
+            packaging/licenses x86_64-pc-windows-gnu nspire-wine
+            echo "The DLL also holds start-up code of mingw-w64:"
+            cat /usr/share/doc/mingw-w64-common/copyright
+          } >"dist/nspire-wine-v${GITHUB_REF_NAME#v}-licenses.txt"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
