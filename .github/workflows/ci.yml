@@ -126,6 +126,15 @@ jobs:
       - name: Build the Wine shim
         run: cargo build --release --locked --target x86_64-pc-windows-gnu -p nspire-wine
 
+      - name: The programs refuse the simulator's variable
+        # A test that sets NSPIRE_SIM for a program without the simulator would reach a real calculator.
+        run: |
+          cd target/x86_64-unknown-linux-musl/release
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          export XDG_RUNTIME_DIR
+          NSPIRE_SIM=cx timeout 10 ./nspire devices 2>&1 | grep 'built without'
+          NSPIRE_SIM=cx timeout 10 ./nspired 2>&1 | grep 'built without'
+
       - name: Installer round trip
         run: |
           home=$(mktemp -d)

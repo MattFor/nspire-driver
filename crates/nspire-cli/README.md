@@ -185,7 +185,8 @@ cargo test -p nspire-cli --features sim                 # from the workspace: --
 
 The end-to-end tests run the real binary against simulated calculators (a classic TI-Nspire CX and a CX II-T
 CAS) through a test backend that only the cargo feature `sim` compiles in, so release builds do not contain the
-simulator: `NSPIRE_SIM=<model>[=<state dir>],...` replaces USB with `nspire-sim`, `NSPIRE_SIM_FAULTS` injects
+simulator, and they stop with an error when `NSPIRE_SIM` is set:
+`NSPIRE_SIM=<model>[=<state dir>],...` replaces USB with `nspire-sim`, `NSPIRE_SIM_FAULTS` injects
 faults (full storage, unplugging mid-transfer, a stalled or locked device) and `NSPIRE_SIM_LOG` records the keys
 the handheld received; see `src/backend/sim.rs`. `NSPIRE_UPDATE_FEED` points `os-update` at a local stand-in for
 TI's update feed (also `sim` builds only; release builds always ask TI). Without `--features sim`, `cargo test -p nspire-cli` runs only

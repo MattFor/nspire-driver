@@ -80,6 +80,13 @@ fn main() -> ExitCode {
 }
 
 fn run(ctx: &mut Ctx, command: Command) -> Result<()> {
+	// A test that sets NSPIRE_SIM must never reach the real calculator, even with a binary built without `sim`.
+	#[cfg(not(feature = "sim"))]
+	if std::env::var_os("NSPIRE_SIM").is_some() {
+		return Err(error::CliError::usage(
+			"NSPIRE_SIM is set, but this nspire was built without the `sim` feature",
+		));
+	}
 	match command {
 		Command::Devices => device::devices(ctx),
 		Command::Info => device::info(ctx),

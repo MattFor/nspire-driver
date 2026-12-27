@@ -174,6 +174,21 @@ fn summary(sim: &SimCalculator, port: &str, mount: &str) -> DeviceSummary {
 	}
 }
 
+/// Without the simulator, `NSPIRE_SIM` ends the program: the test that sets it would get a real calculator.
+#[cfg(not(feature = "sim"))]
+#[test]
+fn a_build_without_the_simulator_refuses_its_variable() {
+	let (handheld, calc) = sim(Model::NspireCx2TCas);
+	let d = FakeDaemon::start(vec![(summary(&handheld, "usb:3-1", "My CX II"), Some(calc))]);
+	d.cmd()
+		.env("NSPIRE_SIM", "cx2tcas")
+		.arg("devices")
+		.assert()
+		.code(2)
+		.stdout("")
+		.stderr(contains("built without the `sim` feature"));
+}
+
 #[test]
 fn commands_go_through_the_daemon() {
 	let (handheld, calc) = sim(Model::NspireCx2TCas);
