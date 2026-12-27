@@ -86,6 +86,10 @@ impl Stopped {
 	pub(crate) fn new() -> Stopped {
 		let s = Stopped(std::process::Command::new("sleep").arg("30").spawn().expect("sleep"));
 		s.kill("-STOP");
+		// A signal that comes before it has stopped ends it.
+		while !std::fs::read_to_string(format!("/proc/{}/status", s.pid())).is_ok_and(|t| t.contains("\nState:\tT")) {
+			std::thread::sleep(std::time::Duration::from_millis(5));
+		}
 		s
 	}
 
