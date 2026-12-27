@@ -14,7 +14,8 @@ document from the mount downloads all of it. Where calculators are mounted (and 
 
 ## Key presses
 
-Keys go 250 ms apart, as TI's software sends them, from every program and every daemon client together: a burst of 50 keys in half a second restarted a CX II-T, and 200 characters now take 50 s.
+Keys go 250 ms apart, as TI's software sends them, whichever programs send them. A faster burst can restart the
+calculator: 50 keys in half a second restarted a CX II-T. A text of 200 characters therefore takes 50 s.
 
 ## TI's software under Wine
 
