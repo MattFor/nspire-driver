@@ -32,7 +32,8 @@ On NixOS, add the rule with `services.udev.packages = [ nspire-driver ];`.
 After a package install, log out and in again, or start the daemon now: `systemctl --user enable --now
 nspired.service` with systemd, `nspired &` without. On a system without systemd, the XDG autostart entry starts it at
 every login. With a per-user runit service directory, such as Void's `runsvdir` over `~/service`, copy the service
-instead: `cp -R /usr/share/nspire-driver/runit/nspired ~/service/`.
+instead: `cp -R /usr/share/nspire-driver/runit/nspired ~/service/`. After `./install`, copy it from the checkout:
+`cp -R packaging/runit/nspired ~/service/`.
 
 For any other distribution, the release tarball `nspire-driver-x86_64-unknown-linux-musl-v*.tar.gz` holds both
 programs and the installer below: unpack it, then run `./install --bin-dir .` in it.

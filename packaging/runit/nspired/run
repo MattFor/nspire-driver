@@ -11,4 +11,6 @@ fi
 export XDG_RUNTIME_DIR="$dir"
 # Desktop notifications need the session bus; without it nspired logs them.
 [ ! -S "$dir/bus" ] || export DBUS_SESSION_BUS_ADDRESS="unix:path=$dir/bus"
+# ./install puts nspired there, and runit's own PATH lacks it.
+export PATH="$HOME/.local/bin:$PATH"
 exec nspired

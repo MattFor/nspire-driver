@@ -38,6 +38,7 @@
 - While another program uses the calculator, closing a changed file of the mounted folder gives the error after 30 s.
   Before, each close also waited for the files closed before it, up to 10 minutes. The mount goes on trying to save
   them all.
+- The runit service finds `nspired` after `./install`, which puts it into `~/.local/bin`.
 - TI's software under Wine no longer hangs when it closes a connection that is still busy.
 - Each TI program in a Wine prefix is told once that a calculator is there. Before, one program could be told twice.
 - The format notes (`docs/tns-format.md`) give the right `statIndex` of two drawn distributions: F Pdf is 44 and F Cdf
