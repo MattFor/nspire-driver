@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -267,8 +267,8 @@ impl Calculator for Fake {
 
 	fn write_file(&mut self, path: &str, data: &[u8], _progress: &mut dyn FnMut(Progress)) -> Result<()> {
 		let mut s = self.st();
-		s.begin("write", path)?;
 		thread::sleep(s.write_delay);
+		s.begin("write", path)?;
 		s.parent_ok(path)?;
 		if s.kind(path) == Some(EntryKind::Directory) {
 			return Err(Error::IsDirectory(path.into()));
@@ -1231,8 +1231,8 @@ fn cached_requests_do_not_wait_for_a_transfer() {
 	assert_eq!(fake.file("/big.tns").unwrap().len(), 1000);
 }
 
-/// Requests that wait for the calculator take turns in arrival order, and their wait (`WAIT`, 300 ms in tests)
-/// counts from their turn: the last of 12 reads of 60 ms waits 0.7 s and still succeeds.
+/// Requests that wait for the calculator take turns in arrival order, and the transfers before them do not count as
+/// waiting (`WAIT`, 300 ms in tests): the last of 12 reads of 60 ms waits 0.7 s and still succeeds.
 #[test]
 fn waiting_requests_take_turns_in_arrival_order() {
 	let fake = Fake::new();
@@ -1841,6 +1841,89 @@ fn a_save_waits_out_a_busy_calculator() {
 	assert_eq!(core.flush(fh).unwrap_err(), Errno::EBUSY);
 	core.release(fh);
 	assert_eq!(fake.file("/n.tns").unwrap(), b"two");
+}
+
+/// While another program holds the calculator, one release waits minutes for it. The requests behind that release
+/// still end after their own wait, and nothing is lost.
+#[test]
+fn a_busy_calculator_fails_each_close_in_its_own_time() {
+	let fake = Fake::new();
+	fake.put("/r.tns", b"r");
+	let core = Arc::new(fake.core(LONG, false));
+	let r = core.open(ino(&core, "/r.tns").unwrap(), false).unwrap();
+	let [a, b] = ["a.tns", "b.tns"].map(|name| {
+		let (_, fh) = core.create(ROOT, os(name), true, false).unwrap();
+		core.write(fh, 0, name.as_bytes()).unwrap();
+		fh
+	});
+	let held = core.calc.lock().unwrap();
+	let release = |fh| {
+		let core = Arc::clone(&core);
+		thread::spawn(move || core.release(fh))
+	};
+	assert_eq!(core.flush(a).unwrap_err(), Errno::EBUSY);
+	let first = release(a);
+	while core.line().waiting.is_empty() {
+		thread::sleep(Duration::from_millis(1));
+	}
+	let (tx, rx) = mpsc::channel();
+	let behind = Arc::clone(&core);
+	thread::spawn(move || {
+		let _ = tx.send(behind.flush(b));
+		let _ = tx.send(behind.read(r, 0, 1).map(|_| ()));
+	});
+	let close = rx.recv_timeout(Duration::from_secs(5));
+	let read = rx.recv_timeout(Duration::from_secs(5));
+	let second = release(b);
+	drop(held);
+	first.join().unwrap();
+	second.join().unwrap();
+	assert_eq!(close, Ok(Err(Errno::EBUSY)));
+	assert_eq!(read, Ok(Err(Errno::EBUSY)));
+	assert_eq!(fake.file("/a.tns").unwrap(), b"a.tns");
+	assert_eq!(fake.file("/b.tns").unwrap(), b"b.tns");
+}
+
+/// Saves that try again while the daemon answers `Busy` move nothing: a close does not wait for a turn of each.
+#[test]
+fn a_close_does_not_wait_for_saves_that_find_the_calculator_busy() {
+	const N: usize = 40;
+	let fake = Fake::new();
+	let core = Arc::new(fake.core(LONG, false));
+	let mut handles: Vec<u64> = (0..=N)
+		.map(|i| {
+			let (_, fh) = core.create(ROOT, os(&format!("f{i}.tns")), true, false).unwrap();
+			core.write(fh, 0, b"x").unwrap();
+			fh
+		})
+		.collect();
+	for _ in 0..10 * N {
+		fake.fail("write", Error::Busy("another client".into()));
+	}
+	fake.st().write_delay = Duration::from_millis(50);
+	let last = handles.pop().unwrap();
+	let releases: Vec<_> = handles
+		.into_iter()
+		.map(|fh| {
+			let core = Arc::clone(&core);
+			thread::spawn(move || core.release(fh))
+		})
+		.collect();
+	while core.line().waiting.len() < N {
+		thread::sleep(Duration::from_millis(1));
+	}
+	let before = fake.count("write");
+	assert_eq!(core.flush(last).unwrap_err(), Errno::EBUSY);
+	let turns = fake.count("write") - before;
+	assert!(turns < N, "the close waited for {turns} saves");
+	// The program ends: every document reaches the calculator.
+	fake.st().fail.clear();
+	fake.st().write_delay = Duration::ZERO;
+	for r in releases {
+		r.join().unwrap();
+	}
+	core.release(last);
+	assert_eq!(fake.st().fs.len(), N + 1);
 }
 
 /// The calculator's own busy status (`0E`) is a refusal like storage full: one try for the close, none at the

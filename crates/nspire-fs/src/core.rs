@@ -40,7 +40,8 @@ const MAX_DEPTH: usize = 256;
 /// How long a listing or `statfs` waits for another request on the calculator; then the last listing answers,
 /// or `EBUSY`. File managers ask these all the time.
 const META_WAIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 2000 });
-/// How long other requests wait for the calculator once first in line, before `EBUSY`.
+/// How long other requests wait for a calculator that another program holds, before `EBUSY`. The transfers of the
+/// requests before them do not count.
 const WAIT: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 30_000 });
 /// How long a listing or `statfs` waits on a silent calculator (`ETIMEDOUT`); TI's long waits are for transfers.
 const META_SILENCE: Duration = Duration::from_secs(10);
@@ -62,6 +63,10 @@ const STOP_POLL: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 25
 struct Line {
 	next: u64,
 	waiting: VecDeque<u64>,
+	/// The first one has the calculator, and does not only wait for it.
+	served: bool,
+	/// The last one that had it was a save that got `Busy`: saves that try again and again move nothing.
+	busy: bool,
 }
 
 /// A request's place in [`Line`]; dropping it lets the next one in.
@@ -69,12 +74,7 @@ struct Place<'a>(&'a Core, u64);
 
 impl Drop for Place<'_> {
 	fn drop(&mut self) {
-		self.0
-			.line
-			.lock()
-			.unwrap_or_else(PoisonError::into_inner)
-			.waiting
-			.retain(|&t| t != self.1);
+		self.0.line().waiting.retain(|&t| t != self.1);
 		self.0.turn.notify_all();
 	}
 }
@@ -83,7 +83,9 @@ impl Drop for Place<'_> {
 /// unlocked before the place in line is given up.
 struct Dev<'a> {
 	calc: MutexGuard<'a, Box<dyn Calculator>>,
-	_place: Place<'a>,
+	place: Place<'a>,
+	/// Its save got `Busy`.
+	busy: bool,
 }
 
 impl Deref for Dev<'_> {
@@ -103,6 +105,8 @@ impl DerefMut for Dev<'_> {
 impl Drop for Dev<'_> {
 	fn drop(&mut self) {
 		self.calc.set_cancel(None);
+		let mut line = self.place.0.line();
+		(line.served, line.busy) = (false, self.busy);
 	}
 }
 
@@ -660,18 +664,22 @@ impl Core {
 		self.dev_within(META_WAIT, Some(META_SILENCE), true)
 	}
 
-	/// The calculator for any other request: waits its turn, then [`WAIT`], then TI's long waits for the transfer.
+	fn line(&self) -> MutexGuard<'_, Line> {
+		self.line.lock().unwrap_or_else(PoisonError::into_inner)
+	}
+
+	/// The calculator for any other request: waits [`WAIT`], then TI's long waits for the transfer.
 	fn dev(&self) -> Result<Dev<'_>, Errno> {
 		self.dev_within(WAIT, None, false)
 	}
 
-	/// Wait for the calculator in arrival order: up to `wait` once first in line, as requests waited for a FUSE
-	/// thread before, or with `from_arrival` up to `wait` in all; then `EBUSY`. A sender told to stop gets `EINTR`,
-	/// also while it waits.
+	/// Wait for the calculator in arrival order, up to `wait` in line and for the calculator together; then `EBUSY`.
+	/// The wait starts again after each transfer of this mount, unless `from_arrival`: many long ones in a row are
+	/// not a busy calculator. A sender told to stop gets `EINTR`, also while it waits.
 	fn dev_within(&self, wait: Duration, silence: Option<Duration>, from_arrival: bool) -> Result<Dev<'_>, Errno> {
 		let arrived = Instant::now();
 		let place = {
-			let mut line = self.line.lock().unwrap_or_else(PoisonError::into_inner);
+			let mut line = self.line();
 			let ticket = line.next;
 			line.next += 1;
 			line.waiting.push_back(ticket);
@@ -687,21 +695,20 @@ impl Core {
 			due && caller::stopping()
 		};
 		loop {
-			let line = self.line.lock().unwrap_or_else(PoisonError::into_inner);
+			let line = self.line();
 			if line.waiting.front() == Some(&place.1) {
 				break;
+			}
+			if line.served && !line.busy && !from_arrival {
+				until = Instant::now() + wait;
+			} else if Instant::now() >= until {
+				debug!("the calculator is busy with other requests");
+				return Err(Errno::EBUSY);
 			}
 			drop(self.turn.wait_timeout(line, STOP_POLL));
 			if stopping() {
 				return Err(Errno::EINTR);
 			}
-			if from_arrival && Instant::now() >= until {
-				debug!("the calculator is busy with other requests");
-				return Err(Errno::EBUSY);
-			}
-		}
-		if !from_arrival {
-			until = Instant::now() + wait;
 		}
 		let mut calc = loop {
 			match self.calc.try_lock() {
@@ -718,8 +725,13 @@ impl Core {
 			}
 			std::thread::sleep(WAIT_POLL);
 		};
+		self.line().served = true;
 		calc.set_cancel(Some(caller::check(silence)));
-		Ok(Dev { calc, _place: place })
+		Ok(Dev {
+			calc,
+			place,
+			busy: false,
+		})
 	}
 
 	fn writable(&self) -> Result<(), Errno> {
@@ -854,6 +866,7 @@ impl Core {
 			(st.path(ino)?, n.data.clone().unwrap_or_default(), n.version)
 		};
 		let result = dev.write_file(&path, &data, &mut |_| {});
+		dev.busy = matches!(result, Err(Error::Busy(_)));
 		let mut st = self.state();
 		st.statfs = None;
 		let parent = st.parent(ino);

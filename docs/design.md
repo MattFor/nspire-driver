@@ -183,9 +183,10 @@ never hold up other work. What can wait how long:
   hold up a listing, lookup, `getattr` or `statfs` that the cache answers.
 - The mount's requests that wait for the calculator get it in the order they joined its line. A request joins
   when its own thread starts, so two requests that reach the mount within one thread start can swap places.
-  The 30 s wait, and a save's waits, count from the moment a request is first in line, so a request that
-  waited behind others for long transfers does not fail. Listings and `statfs` still give up 2 s after they
-  arrive.
+  The 30 s wait, and a save's waits, cover the line and the calculator together, and start again after each transfer
+  of the mount. So a request that waited behind long transfers does not fail, and one behind a save that itself
+  waits for a busy calculator does not wait longer than its own limit. Listings and `statfs` still give up 2 s
+  after they arrive.
 - FUSE gives the id of the thread that sent a request, and a thread that has ended counts as told to stop. A live
   process still never gets this EINTR. A thread that sends a lookup, read, write, close or any other request
   waits in the kernel until the mount answers, so it cannot end first. The kernel sends a release or a
