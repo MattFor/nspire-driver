@@ -45,6 +45,7 @@
 - Each TI program in a Wine prefix is told once that a calculator is there. Before, one program could be told twice.
 - The format notes (`docs/tns-format.md`) give the right `statIndex` of two drawn distributions: F Pdf is 44 and F Cdf
   45, not 49 and 50.
+- The documentation gives the right exit status of `nspire os-update --check` for a newer OS: 12, not 1.
 - Removing the .rpm package also removes its own folders.
 - `nix profile install github:MattFor/nspire-driver` works: the flake has a lock file and the package finds its
   build.

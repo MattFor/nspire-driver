@@ -122,7 +122,7 @@ binaries (the tests build stand-in images).
 ## Using it
 
 ```sh
-nspire os-update --check               # installed vs newest; exit 0 up to date, 1 update available, 11 network
+nspire os-update --check               # installed vs newest; exit 0 up to date, 12 update available, 11 network
 nspire --json os-update --check
 nspire os-update                       # licence (first time), download, verify, confirm, install
 nspire os-update --yes --accept-ti-license

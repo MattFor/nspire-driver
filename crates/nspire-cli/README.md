@@ -50,7 +50,7 @@ nspire type 'x^2+1'
 nspire backup ~/nspire-backup                # run it again to resume or refresh
 nspire restore ~/nspire-backup
 nspire os-install TI-Nspire.tcc2             # goes on after the word "install" is typed
-nspire os-update --check                     # is a newer OS out? (exit status 1 if so)
+nspire os-update --check                     # is a newer OS out? (exit status 12 if so)
 nspire os-update                             # download the newest OS from TI and install it
 ```
 
@@ -120,7 +120,7 @@ included. An interrupted download resumes on the next run; a verified download i
   pass `--accept-ti-license`. The acceptance is remembered per licence in `~/.config/nspire`
   (`$XDG_CONFIG_HOME`). `--yes` and `--json` do not accept it.
 - `--check` only compares: it prints the installed and the newest version and exits 0 when the installed OS is the
-  newest, 1 when an update is available (11 when TI's server cannot be reached). With `--json` it prints
+  newest, 12 when an update is available (11 when TI's server cannot be reached). With `--json` it prints
   `installed`, `latest`, `update_available`, `file`, `url`, `size`, `info_url` and `license_url`; without
   `--check` the same object carries `install`, the `os-install` summary (or `null` when nothing was installed).
 - `--os-file FILE` installs a file from the computer, with the same checks and no network.
@@ -169,6 +169,7 @@ The schemas are fixed by the snapshot tests in `tests/snapshots`.
 | 9    | connection lost (unplugged, switched off or not answering)       |
 | 10   | cancelled at the confirmation prompt                             |
 | 11   | TI's update server cannot be reached or answers unexpectedly     |
+| 12   | `os-update --check`: a newer OS is available                     |
 
 ### Shell completions and man pages
 
