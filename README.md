@@ -20,7 +20,7 @@ Plug-and-play Linux support for TI-Nspire calculators: automount as a drive, CLI
 - A bridge that lets TI's own Windows software, running under Wine, reach the calculator.
 - Every TI-Nspire with a USB link, from the original Clickpad to the CX II family.
 
-TI-Nspire is a trademark of Texas Instruments. This project is not affiliated with or endorsed by TI.
+TI-Nspire is a trademark of [Texas Instruments](https://education.ti.com). This project is not affiliated with or endorsed by TI.
 
 ### What does not work yet
 
