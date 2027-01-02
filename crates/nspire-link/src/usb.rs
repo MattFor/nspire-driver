@@ -131,6 +131,9 @@ fn map_err(e: nusb::Error) -> TransportError {
 		#[cfg(not(target_os = "linux"))]
 		nusb::ErrorKind::PermissionDenied => TransportError::PermissionDenied(e.to_string()),
 		nusb::ErrorKind::Busy => TransportError::Busy(e.to_string()),
+		// ERROR_ACCESS_DENIED: another program has opened the calculator through WinUSB.
+		#[cfg(windows)]
+		_ if e.os_error() == Some(5) => TransportError::Busy("another program uses the calculator".into()),
 		_ => TransportError::Io(e.to_string()),
 	}
 }
@@ -143,6 +146,9 @@ const IN_SIZE: usize = 4096;
 const REAPPEAR_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the kernel gets to hand back a cancelled transfer.
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(1);
+/// A CX II answers a release within 0.2 s, or ignores it while it is busy with the end of the last session.
+const RELEASE_WAIT: Duration = Duration::from_secs(1);
+const MAX_RELEASES: u32 = 5;
 
 /// An opened calculator: interface 0 claimed, bulk endpoints found from the descriptors.
 pub struct UsbTransport {
@@ -183,31 +189,6 @@ fn drain<T: BulkOrInterrupt, D: EndpointDirection>(ep: &mut nusb::Endpoint<T, D>
 	true
 }
 
-/// Asks a CX II to drop its session and start the handshake again: the "Force Release" that TI's software sends when it
-/// opens a handheld (wine-bridge.md §5.1).
-#[cfg(windows)]
-fn release_session(ep_out: &mut nusb::Endpoint<Bulk, Out>) -> Result<(), TransportError> {
-	use crate::nnse::{Frame, addr, svc};
-	let frame = Frame {
-		misc: 0,
-		service: svc::ADDRESS,
-		src: addr::HOST,
-		dst: addr::CALC,
-		unknown: 0,
-		opt: 0,
-		seq: 0,
-		payload: vec![0x01],
-	};
-	ep_out.submit(frame.encode().into());
-	match ep_out.wait_next_complete(CANCEL_TIMEOUT) {
-		Some(c) => c
-			.status
-			.map_err(|e| TransportError::Io(format!("USB transfer failed: {e}"))),
-		None if drain(ep_out) => Err(TransportError::Timeout),
-		None => Err(TransportError::Io("cancelled OUT transfer did not return".into())),
-	}
-}
-
 impl std::fmt::Debug for UsbTransport {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		f.debug_struct("UsbTransport")
@@ -224,13 +205,44 @@ impl UsbTransport {
 	/// [`Device::connect`] promptly.
 	pub fn open(device: &UsbDevice, config: Config) -> Result<UsbTransport, TransportError> {
 		let (device, io) = Self::open_io(device, config)?;
-		Ok(UsbTransport {
+		let mut t = UsbTransport {
 			family: device.family(config),
 			device,
 			config,
 			io: Some(io),
 			pending: Vec::new(),
-		})
+		};
+		t.release_session()?;
+		Ok(t)
+	}
+
+	/// Asks a CX II to drop its session and start the handshake again: the "Force Release" that TI's software sends when
+	/// it opens a handheld (wine-bridge.md §5.1). Repeats it until the handshake begins. Linux has the port reset instead.
+	fn release_session(&mut self) -> Result<(), TransportError> {
+		use crate::nnse::{Frame, addr, svc};
+		if cfg!(target_os = "linux") || self.family != Family::CxII {
+			return Ok(());
+		}
+		let release = Frame {
+			misc: 0,
+			service: svc::ADDRESS,
+			src: addr::HOST,
+			dst: addr::CALC,
+			unknown: 0,
+			opt: 0,
+			seq: 0,
+			payload: vec![0x01],
+		}
+		.encode();
+		for _ in 0..MAX_RELEASES {
+			self.write(&release, CANCEL_TIMEOUT)?;
+			match self.fill(RELEASE_WAIT) {
+				Err(TransportError::Timeout) => debug!("calculator ignored the release; sending it again"),
+				r => return r,
+			}
+		}
+		// The handshake reports a calculator that stays silent.
+		Ok(())
 	}
 
 	fn open_io(device: &UsbDevice, config: Config) -> Result<(UsbDevice, Io), TransportError> {
@@ -248,8 +260,9 @@ impl UsbTransport {
 			debug!("selecting USB configuration {value} (was {active:?})");
 			handle.set_configuration(value).wait().map_err(map_err)?;
 		}
-		// WinUSB has no port reset: `release_session` below does the work of it.
-		#[cfg(not(windows))]
+		// WinUSB has no port reset, and after the one of macOS the calculator stays silent: `release_session` does the
+		// work of it.
+		#[cfg(target_os = "linux")]
 		handle.reset().wait().map_err(map_err)?;
 		drop(handle);
 		let fresh = Self::reappear(device)?;
@@ -260,14 +273,9 @@ impl UsbTransport {
 		let interface = handle.claim_interface(0).wait().map_err(map_err)?;
 		let (ep_in, ep_out) = Self::endpoints(&handle)?;
 		let mut ep_in = interface.endpoint::<Bulk, In>(ep_in).map_err(map_err)?;
-		#[cfg_attr(not(windows), expect(unused_mut, reason = "only Windows writes here"))]
-		let mut ep_out = interface.endpoint::<Bulk, Out>(ep_out).map_err(map_err)?;
+		let ep_out = interface.endpoint::<Bulk, Out>(ep_out).map_err(map_err)?;
 		for _ in 0..IN_TRANSFERS {
 			ep_in.submit(Buffer::new(IN_SIZE));
-		}
-		#[cfg(windows)]
-		if device.family(config) == Family::CxII {
-			release_session(&mut ep_out)?;
 		}
 		debug!(
 			"opened {:04x} on bus {} address {} in configuration {value}; OUT packet size {}",
@@ -354,6 +362,25 @@ impl UsbTransport {
 		true
 	}
 
+	/// Wait for one IN transfer and keep its bytes in `pending`, unless some are still there.
+	fn fill(&mut self, timeout: Duration) -> Result<(), TransportError> {
+		if !self.pending.is_empty() {
+			return Ok(());
+		}
+		// A timed-out transfer stays queued, so no data is lost (nusb keeps it pending).
+		let ep = &mut self.io()?.ep_in;
+		let Some(c) = ep.wait_next_complete(timeout) else {
+			return Err(TransportError::Timeout);
+		};
+		let mut next = c.buffer;
+		let data = c.status.map(|()| next.to_vec());
+		next.clear();
+		next.set_requested_len(IN_SIZE);
+		ep.submit(next);
+		self.pending = data.map_err(|e| self.transfer_err(e))?;
+		Ok(())
+	}
+
 	/// Wait for one OUT transfer, cancelling it on timeout.
 	fn finish_out(&mut self, timeout: Duration) -> Result<(), TransportError> {
 		let ep = &mut self.io()?.ep_out;
@@ -392,23 +419,7 @@ impl Transport for UsbTransport {
 	}
 
 	fn read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, TransportError> {
-		if self.pending.is_empty() {
-			// A timed-out transfer stays queued, so no data is lost (nusb keeps it pending).
-			let ep = &mut self.io.as_mut().ok_or(TransportError::Disconnected)?.ep_in;
-			let Some(c) = ep.wait_next_complete(timeout) else {
-				return Err(TransportError::Timeout);
-			};
-			let mut next = c.buffer;
-			if c.status.is_ok() {
-				self.pending.extend_from_slice(&next);
-			}
-			next.clear();
-			next.set_requested_len(IN_SIZE);
-			ep.submit(next);
-			if let Err(e) = c.status {
-				return Err(self.transfer_err(e));
-			}
-		}
+		self.fill(timeout)?;
 		let n = self.pending.len().min(buf.len());
 		buf[..n].copy_from_slice(&self.pending[..n]);
 		self.pending.drain(..n);
@@ -422,6 +433,7 @@ impl Transport for UsbTransport {
 		let (device, io) = Self::open_io(&self.device, self.config)?;
 		self.device = device;
 		self.io = Some(io);
+		self.release_session()?;
 		Ok(())
 	}
 }
