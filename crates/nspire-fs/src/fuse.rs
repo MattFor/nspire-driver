@@ -4,12 +4,12 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
 
 use fuser::{
-	Errno, FileHandle, Filesystem, FopenFlags, Generation, INodeNo, LockOwner, OpenAccMode, OpenFlags, Owner,
-	RenameFlags, ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs,
-	ReplyStatx, ReplyWrite, ReplyXattr, Request, RequestId, StatxMask, TimeOrNow, WriteFlags,
+	Errno, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo, LockOwner, Mode, OpenAccMode, OpenFlags,
+	Owner, RenameFlags, ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen,
+	ReplyStatfs, ReplyStatx, ReplyWrite, ReplyXattr, Request, RequestId, SecurityContext, SetAttr, StatxMask,
+	WriteFlags, XattrFlags,
 };
 
 use log::warn;
@@ -97,15 +97,7 @@ impl Filesystem for NspireFs {
 	}
 
 	/// fuser's default logs a warning for each mount; the kernel then uses `getattr` for good.
-	fn statx(
-		&self,
-		_req: &Request,
-		_ino: INodeNo,
-		_fh: Option<FileHandle>,
-		_flags: u32,
-		_mask: StatxMask,
-		reply: ReplyStatx,
-	) {
+	fn statx(&self, _req: &Request, _ino: INodeNo, _fh: Option<FileHandle>, _mask: StatxMask, reply: ReplyStatx) {
 		reply.error(Errno::ENOSYS);
 	}
 
@@ -113,23 +105,13 @@ impl Filesystem for NspireFs {
 		&self,
 		req: &Request,
 		ino: INodeNo,
-		_mode: Option<u32>,
-		_uid: Option<u32>,
-		_gid: Option<u32>,
-		size: Option<u64>,
-		_atime: Option<TimeOrNow>,
-		_mtime: Option<TimeOrNow>,
-		_ctime: Option<SystemTime>,
+		changes: SetAttr,
 		_fh: Option<FileHandle>,
-		_crtime: Option<SystemTime>,
-		_chgtime: Option<SystemTime>,
-		_bkuptime: Option<SystemTime>,
-		_flags: Option<fuser::BsdFileFlags>,
 		_kill_suid_gid: bool,
 		reply: ReplyAttr,
 	) {
 		let core = Arc::clone(&self.core);
-		detached(req.pid(), move || match core.setattr(ino.0, size) {
+		detached(req.pid(), move || match core.setattr(ino.0, changes.size) {
 			Ok(attr) => reply.attr(&core.ttl, &attr),
 			Err(e) => reply.error(e),
 		});
@@ -140,14 +122,16 @@ impl Filesystem for NspireFs {
 		req: &Request,
 		parent: INodeNo,
 		name: &OsStr,
-		mode: u32,
-		_umask: u32,
+		kind: FileType,
+		_mode: Mode,
+		_umask: Mode,
 		_rdev: u32,
 		_owner: Owner,
+		_security_contexts: &[SecurityContext<'_>],
 		reply: ReplyEntry,
 	) {
 		let (core, name) = (Arc::clone(&self.core), name.to_owned());
-		let regular = mode & libc::S_IFMT == libc::S_IFREG;
+		let regular = kind == FileType::RegularFile;
 		detached(req.pid(), move || match core.mknod(parent.0, &name, regular) {
 			Ok(attr) => reply.entry(&core.ttl, &attr, Generation(0)),
 			Err(e) => reply.error(e),
@@ -159,9 +143,10 @@ impl Filesystem for NspireFs {
 		req: &Request,
 		parent: INodeNo,
 		name: &OsStr,
-		_mode: u32,
-		_umask: u32,
+		_mode: Mode,
+		_umask: Mode,
 		_owner: Owner,
+		_security_contexts: &[SecurityContext<'_>],
 		reply: ReplyEntry,
 	) {
 		let (core, name) = (Arc::clone(&self.core), name.to_owned());
@@ -188,6 +173,7 @@ impl Filesystem for NspireFs {
 		_name: &OsStr,
 		_target: &Path,
 		_owner: Owner,
+		_security_contexts: &[SecurityContext<'_>],
 		reply: ReplyEntry,
 	) {
 		reply.error(Errno::EPERM);
@@ -354,14 +340,15 @@ impl Filesystem for NspireFs {
 		req: &Request,
 		parent: INodeNo,
 		name: &OsStr,
-		_mode: u32,
-		_umask: u32,
-		flags: i32,
+		_mode: Mode,
+		_umask: Mode,
+		flags: OpenFlags,
 		_kill_suid_gid: bool,
 		_owner: Owner,
+		_security_contexts: &[SecurityContext<'_>],
 		reply: ReplyCreate,
 	) {
-		let (excl, trunc) = (flags & libc::O_EXCL != 0, flags & libc::O_TRUNC != 0);
+		let (excl, trunc) = (flags.0 & libc::O_EXCL != 0, flags.0 & libc::O_TRUNC != 0);
 		let (core, name, openers, opener) = (
 			Arc::clone(&self.core),
 			name.to_owned(),
@@ -385,8 +372,9 @@ impl Filesystem for NspireFs {
 		_ino: INodeNo,
 		_name: &OsStr,
 		_value: &[u8],
-		_flags: i32,
+		_flags: XattrFlags,
 		_position: u32,
+		_kill_sgid: bool,
 		reply: ReplyEmpty,
 	) {
 		reply.error(Errno::ENOSYS);
