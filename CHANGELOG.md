@@ -49,6 +49,8 @@
 - Removing the .rpm package also removes its own folders.
 - `nix profile install github:MattFor/nspire-driver` works: the flake has a lock file and the package finds its
   build.
+- zbus 5.19.3 in place of 5.19.0. A program on the session bus could cut `nspired` off from D-Bus or stop its answers
+  (RUSTSEC-2026-0724, -0740, -0741 and -0752).
 
 ## [1.0.0] - 18:09 CET 19-12-2026
 
