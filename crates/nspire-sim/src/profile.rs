@@ -197,6 +197,8 @@ pub struct Profile {
 	pub run_level: u16,
 	/// Device-info battery byte (`7F` OK, `FF` on the CX II).
 	pub battery: u8,
+	/// Level in percent in record `04` of the CX II (`FF`: none).
+	pub battery_percent: u8,
 	/// Device-info charging flag.
 	pub charging: bool,
 	/// Device-info byte 35 (classic: CPU MHz; CX II: `20` in configuration 1, `8C` in configuration 2).
@@ -276,6 +278,7 @@ impl Profile {
 				hw_version: 4,
 				run_level: 4,
 				battery: 0xFF,
+				battery_percent: 100,
 				charging: true,
 				clock_byte: 0x20,
 				storage_total: 96_862_208,
@@ -317,6 +320,7 @@ impl Profile {
 			hw_version: u32::from(cas),
 			run_level: 2,
 			battery: 0x7F,
+			battery_percent: 0xFF,
 			charging: !grey,
 			clock_byte: mhz,
 			storage_total,

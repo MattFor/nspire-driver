@@ -4,6 +4,8 @@
 
 ### Added
 
+- `nspire info` shows the battery level of a CX II in percent, also as `battery_percent` in its JSON. Before, it said "not
+  reported". `nspire_link::DeviceInfo` has it as `battery_percent()`.
 - The udev rule also opens Vernier's Go!Temp, Go!Link and Go!Motion sensors to the user at the computer, for Nspire
   Desktop. Experimental: tested with simulated sensors only.
 - Every package and archive holds the licences of the Rust crates in its programs. The list for `winusb.dll` is a

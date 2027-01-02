@@ -1,5 +1,6 @@
 {
   "battery": "ok",
+  "battery_percent": null,
   "boot1_version": "1.1.0.8916",
   "boot2_version": "4.5.5.79",
   "cas": false,

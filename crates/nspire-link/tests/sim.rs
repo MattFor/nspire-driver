@@ -70,6 +70,8 @@ fn info_matches_every_profile() {
 		assert_eq!(info.hardware_type, p.hw_type, "{label}");
 		assert_eq!(info.total_storage, p.storage_total, "{label}");
 		assert_eq!(info.charging, p.charging, "{label}");
+		let level = (p.model.is_cx2() && p.usb_config == 1).then_some(100);
+		assert_eq!(info.battery_percent(), level, "{label}");
 		let family = if p.model.is_cx2() && p.usb_config == 1 {
 			Family::CxII
 		} else {

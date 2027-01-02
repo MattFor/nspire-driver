@@ -834,7 +834,7 @@ here.
 | 8      | 8    | storage_total        | bytes                                                                                                                    | 96 862 208 (`05 C6 00 00`)                                                                                                                                                                                                                                    |
 | 16     | 8    | ram_free             | bytes                                                                                                                    | 32 137 492                                                                                                                                                                                                                                                    |
 | 24     | 8    | ram_total            | bytes                                                                                                                    | 35 650 680                                                                                                                                                                                                                                                    |
-| 32     | 1    | battery              | classic: `00` external power, `01` low (hackspire) / `F1` low (libnspire), `7F` OK, `FF` unknown                         | `FF` in both configurations, charging or not                                                                                                                                                                                                                  |
+| 32     | 1    | battery              | classic: `00` external power, `01` low (hackspire) / `F1` low (libnspire), `7F` OK, `FF` unknown                         | `FF` in both configurations, charging or not; the level is in record `04` (§9.3)                                                                                                                                                                              |
 | 33     | 1    | charging             | hackspire/libnspire: 16-bit flag at 33-34, libnspire reads byte 34 only                                                  | byte 33 = `01` in configuration 1 (bus powered, charging icon), `00` in configuration 2; byte 34 = `00`. [addition 2026-11-18, nspire core: byte 33 was also `00` in configuration 1 with a full battery, so it reports charging, not the configuration] [HW] |
 | 34     | 1    | (charging, low byte) |                                                                                                                          | `00`                                                                                                                                                                                                                                                          |
 | 35     | 1    | clock_mhz            | classic: CPU clock in MHz (tilibs)                                                                                       | `20` in configuration 1, `8C` in configuration 2: not a clock on the CX II (396 MHz CPU); meaning unknown                                                                                                                                                     |
@@ -862,13 +862,31 @@ TI's software requests "node-info-extended", "-metrics", "-exception", "-pttID" 
 Press-to-Test) besides name, info and extensions [src: TI webconn strings]. Replies seen on the CX II-T CAS
 [HW]; the mapping to TI's names is a guess (pttID/pttEntry are logged as 32-bit values) [inferred]:
 
-| Request | Reply after the command byte                                                       | Possible TI name  |
-|---------|------------------------------------------------------------------------------------|-------------------|
-| `04`    | `02 04 64 01 00 FF FF` + 20 × `00` (27 bytes; contains its NavNet address `64 01`) | extended          |
-| `05`    | 6 × `00`                                                                           | metrics           |
-| `06`    | `00 00 00 00`                                                                      | pttID or pttEntry |
-| `07`    | `06` + 24 × `00` (25 bytes)                                                        | exception         |
-| `08`    | `00 00 00 01`                                                                      | pttEntry or pttID |
+| Request | Reply after the command byte                                | Possible TI name  |
+|---------|-------------------------------------------------------------|-------------------|
+| `04`    | `02 04 64 01 00 FF FF` + 20 × `00` (27 bytes; fields below) | extended          |
+| `05`    | 6 × `00`                                                    | metrics           |
+| `06`    | `00 00 00 00`                                               | pttID or pttEntry |
+| `07`    | `06` + 24 × `00` (25 bytes)                                 | exception         |
+| `08`    | `00 00 00 01`                                               | pttEntry or pttID |
+
+Record `04` holds the battery level that record `01` leaves out. Offsets count from the first byte after the `04`. TI's
+library fills the setters named here from these bytes [src: TI navnet]; the values are from the CX II-T CAS [HW]:
+
+| Offset | Field                                                    | CX II-T CAS |
+|--------|----------------------------------------------------------|-------------|
+| 0      | version of the record; TI refuses one from `80` on       | `02`        |
+| 1      | `KeypadType`                                             | `04`        |
+| 2      | `RechargeableBatteryCapacity`, percent; `FF` is no level | `64` = 100  |
+| 3      | `RechargeableBatteryCharging`                            | `01`        |
+| 4      | `CradleAttached`                                         | `00`        |
+| 5      | `CradleType`; `FF` is none                               | `FF`        |
+| 6      | `CradleBatteryCapacity`; `FF` is none                    | `FF`        |
+| 7      | `CradleBatteryCharging`                                  | `00`        |
+| 8      | `CradleID`, 4 bytes, from version 1 on                   | `00000000`  |
+
+TI's software shows a level above 100 as 100. For OS 2.0 it reads 0 to 4 as 0, 25, 50, 75 and 100 percent. Only one reply
+is recorded, and its `64 01` is also the calculator's NavNet address. A reply at another charge was not seen yet.
 
 ## 10. Screenshot 0x4024 (and 0x4021)
 

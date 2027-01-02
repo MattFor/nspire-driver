@@ -39,7 +39,7 @@ fn full_session(profile: Profile) {
 	if cx2 {
 		assert_eq!(
 			h.info(0x04).expect("info 04")[1..5],
-			[0x02, 0x04, 0x64, 0x01],
+			[0x02, 0x04, 100, u8::from(profile.charging)],
 			"{label}"
 		);
 		assert_eq!(h.info(0x08).expect("info 08"), [0x08, 0, 0, 0, 1], "{label}");

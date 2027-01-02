@@ -349,6 +349,25 @@ pub(crate) mod tests {
 		assert_eq!(info.total_ram, 35_650_680);
 		assert_eq!(info.battery, Battery::Unknown(0xFF));
 		assert!(info.charging);
+		assert_eq!(info.battery_percent(), None);
+		let level = |record: &[u8]| {
+			let info = parse_info(
+				&r1,
+				b"\0",
+				b"\0",
+				Family::CxII,
+				vec![(5, vec![0; 6]), (4, record.to_vec())],
+			);
+			info.unwrap().battery_percent()
+		};
+		// §9.3: version, keypad, level, charging, cradle (attached, type, level, charging)
+		assert_eq!(level(&[2, 4, 100, 1, 0, 0xFF, 0xFF, 0]), Some(100));
+		assert_eq!(level(&[2, 4, 37, 0, 0, 0xFF, 0xFF, 0]), Some(37));
+		assert_eq!(level(&[2, 4, 0, 0, 0, 0xFF, 0xFF, 0]), Some(0));
+		assert_eq!(level(&[2, 4, 101, 0, 0, 0xFF, 0xFF, 0]), Some(100));
+		assert_eq!(level(&[2, 4, 0xFF, 1, 0, 0xFF, 0xFF, 0]), None);
+		assert_eq!(level(&[2, 4]), None);
+		assert_eq!(level(&[]), None);
 		assert_eq!(
 			info.os_version,
 			Version {

@@ -1,5 +1,6 @@
 {
   "battery": "unknown-255",
+  "battery_percent": 100,
   "boot1_version": "5.0.0.42",
   "boot2_version": "6.2.0.7",
   "cas": true,

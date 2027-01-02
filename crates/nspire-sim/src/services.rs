@@ -212,8 +212,8 @@ impl Device {
 				}
 			}
 			0x04 if cx2 => {
-				out.extend_from_slice(&[0x02, 0x04]);
-				out.extend_from_slice(&self.nav_addr.to_be_bytes());
+				let p = &self.profile;
+				out.extend_from_slice(&[0x02, 0x04, p.battery_percent, u8::from(p.charging)]);
 				out.extend_from_slice(&[0x00, 0xFF, 0xFF]);
 				out.extend_from_slice(&[0; 20]);
 			}

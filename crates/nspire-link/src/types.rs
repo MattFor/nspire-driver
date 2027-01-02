@@ -106,9 +106,23 @@ pub struct DeviceInfo {
 	pub run_level: u8,
 	/// Link framing in use.
 	pub family: Family,
-	/// CX II extended device-info records `04`-`08` as `(record, bytes after the record byte)`; their meaning is
-	/// unknown (protocol.md §9.3). Empty on classic framing.
+	/// CX II extended device-info records `04`-`08` as `(record, bytes after the record byte)`. Record `04` holds the
+	/// battery level ([`DeviceInfo::battery_percent`]); most of the rest is unknown (protocol.md §9.3). Empty on classic
+	/// framing.
 	pub extended_records: Vec<(u8, Vec<u8>)>,
+}
+
+impl DeviceInfo {
+	/// Charge of the battery in percent, from record `04` of a CX II (protocol.md §9.3). `None` on classic framing and
+	/// when the calculator sends no level.
+	pub fn battery_percent(&self) -> Option<u8> {
+		let (_, record) = self.extended_records.iter().find(|(r, _)| *r == 4)?;
+		// Byte 0 is the version of the record, byte 1 the keypad. TI's software cuts a level above 100.
+		match *record.get(2)? {
+			level @ 0..=0x7F if record[0] < 0x80 => Some(level.min(100)),
+			_ => None,
+		}
+	}
 }
 
 /// A decoded screenshot: `rgb` holds `width * height` pixels, 3 bytes each (R, G, B), row-major.

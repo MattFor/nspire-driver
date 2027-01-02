@@ -104,12 +104,12 @@ pub fn info(ctx: &mut Ctx) -> Result<()> {
 	if out.json {
 		return out.json(&info_json(&i));
 	}
-	let battery = match i.battery {
-		Battery::Ok => "ok".to_owned(),
-		Battery::Low => "low".into(),
-		// The CX II reports no battery level.
-		Battery::Unknown(0xFF) => "not reported".into(),
-		Battery::Unknown(b) => format!("unknown ({b:#04x})"),
+	let battery = match (i.battery_percent(), i.battery) {
+		(Some(p), _) => format!("{p} %"),
+		(None, Battery::Ok) => "ok".to_owned(),
+		(None, Battery::Low) => "low".into(),
+		(None, Battery::Unknown(0xFF)) => "level not reported".into(),
+		(None, Battery::Unknown(b)) => format!("unknown ({b:#04x})"),
 	};
 	let rows: Vec<Vec<String>> = [
 		("Name", i.name.clone()),
@@ -190,6 +190,7 @@ fn info_json(i: &DeviceInfo) -> Value {
 			Battery::Low => "low".to_owned(),
 			Battery::Unknown(b) => format!("unknown-{b}"),
 		},
+		"battery_percent": i.battery_percent(),
 		"charging": i.charging,
 		"lcd_width": i.lcd_width,
 		"lcd_height": i.lcd_height,
