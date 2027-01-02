@@ -15,7 +15,7 @@ categories = ["filesystem", "hardware-support"]
 [dependencies]
 # Pinned: every 0.x minor release of fuser changes the Filesystem trait. Without features it mounts through
 # fusermount3 and does not link libfuse.
-fuser = { version = "=0.20.0", default-features = false }
+fuser = { version = "=0.23.0", default-features = false }
 libc = "0.2"
 log = "0.4.35"
 nspire-link = { path = "../nspire-link", version = "1.1.0", default-features = false }
