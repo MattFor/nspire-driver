@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.0] - 11:55 CET 02-01-2027
 
 ### Added
 
@@ -122,4 +122,5 @@
 - `nspired` logs its stop once, and no `statx` warning for each mounted calculator.
 - serde_json 1.0.157, for RUSTSEC-2026-0649 and two more advisories.
 
+[1.1.0]: https://github.com/MattFor/nspire-driver/releases/tag/v1.1.0
 [1.0.0]: https://github.com/MattFor/nspire-driver/releases/tag/v1.0.0
